@@ -26,7 +26,7 @@
 # uv, pinned the same way, and on a FROM line of its own: Dependabot reads FROM
 # lines and nothing else, so while uv was copied straight out of its image it
 # was never proposed an update, and stayed at the version of the first commit.
-FROM ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
 
 # --------------------------------------------------------------------------- #
 # build — the virtualenv, made where git and uv are. Nothing below ships them.
