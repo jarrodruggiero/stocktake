@@ -13,7 +13,7 @@
 #          && docker run --rm stocktake-test
 #
 # Every image is pinned BY DIGEST, with its tag beside it. The digest makes
-# the build reproducible: `python:3.14-slim` is a different image next month,
+# the build reproducible: `python:3.X-slim` is a different image next month,
 # and a build that cannot be reproduced cannot be audited after an incident.
 # The tag is what Dependabot follows. With the digest alone it followed
 # `latest`, the full image built on buildpack-deps with compilers, git and

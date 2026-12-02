@@ -15,6 +15,11 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # A manual run uses main's copy of this file. For a tag with no
+  # tools/python_versions.py, which that copy runs, use the tag's own, but
+  # only from v0.69.0: before it, a tag's own copy moved `latest` and `X.Y`
+  # back to that tag (see "Is this the newest release?" below).
+  #     gh workflow run release.yml --ref <tag> -f tag=<tag>
   workflow_dispatch:
     inputs:
       tag:
@@ -55,13 +60,16 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
+      # The interpreter the image runs, read from the Dockerfile's base: with
+      # none given this ran whatever the runner had, and a version written
+      # here went stale the next time Dependabot moved the base.
+      - name: The Python the image ships
+        id: python
+        run: python3 tools/python_versions.py >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
-          # The interpreter the image runs, which its base pins; without one
-          # this ran whatever the runner had. tests/test_workflows.py keeps
-          # the two in step.
-          python-version: "3.15"
+          python-version: ${{ steps.python.outputs.shipped }}
       - run: uv sync --dev --locked
       # The same paths CI lints, held in step by `tests/test_workflows.py`:
       # `appcore` stayed here after it became a dependency, and a tag was the
