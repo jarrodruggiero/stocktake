@@ -37,6 +37,12 @@ jobs:
     outputs:
       hash: ${{ steps.hash.outputs.hash }}
       passed: ${{ steps.passed.outputs.passed }}
+      # The Python the image ships, and every one requires-python claims.
+      # Read, not written here: each version this file named went stale the
+      # next time Dependabot moved the Dockerfile's base.
+      python: ${{ steps.python.outputs.shipped }}
+      oldest: ${{ steps.python.outputs.oldest }}
+      pythons: ${{ steps.python.outputs.supported }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,6 +52,9 @@ jobs:
         # The tree, not the commit: a rebase merge makes new commits of the
         # same files.
         run: echo "hash=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: The Pythons to test on
+        id: python
+        run: python3 tools/python_versions.py >> "$GITHUB_OUTPUT"
       - name: Whether a pull request's run passed it
         id: passed
         if: github.event_name == 'push'
@@ -137,24 +146,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # pyproject says `requires-python = ">=3.12"`, so every version that
-        # claim covers is tested. Narrow the claim if one ever has to be
-        # dropped; do not quietly stop testing it.
-        python: ["3.12", "3.13", "3.14", "3.15"]
+        # Every version requires-python claims, up to the one the image ships:
+        # tools/python_versions.py works the list out. Narrow the claim if one
+        # ever has to be dropped; do not quietly stop testing it.
+        python: ${{ fromJSON(needs.tree.outputs.pythons) }}
         # The app ships on SQLite and claims to run on Postgres. An untested
         # claim is worth nothing, so both are exercised.
         backend: [sqlite]
         include:
           # Postgres on the shipped interpreter only: the backend and the
           # interpreter are independent axes, and the full cross product would
-          # be six jobs to tell us what four already do.
+          # be twice the jobs to tell us what these already do.
           #
-          # "Shipped" means whatever the Dockerfile's base pin resolves to, and
-          # tests/test_workflows.py holds this to it. Kept in step by hand, this
-          # said 3.12 for as long as the base did, then the pin moved to 3.14
-          # and this did not follow, so the interpreter the container actually
-          # runs was the one combination never tested against Postgres.
-          - python: "3.15"
+          # "Shipped" means the version the Dockerfile's base pins, which `tree`
+          # reads. Kept in step by hand, this said 3.12 for as long as the base
+          # did, then the pin moved to 3.14 and this did not follow, so the
+          # interpreter the container runs was never tested against Postgres.
+          - python: ${{ needs.tree.outputs.python }}
             backend: postgres
 
     services:
@@ -200,10 +208,11 @@ jobs:
         # -p no:randomly and friends are deliberately absent: the suite is
         # order-independent by construction (each test gets its own database).
         # Coverage is enforced on this leg only — see pyproject's
-        # [tool.coverage.report]. Measuring the same lines on all four matrix
-        # legs would cost time and tell us nothing new.
+        # [tool.coverage.report]; the oldest Python, so narrowing
+        # requires-python cannot leave no leg measuring it. Measuring the same
+        # lines on every leg would cost time and tell us nothing new.
         run: |
-          if [ "${{ matrix.python }}-${{ matrix.backend }}" = "3.12-sqlite" ]; then
+          if [ "${{ matrix.python }}-${{ matrix.backend }}" = "${{ needs.tree.outputs.oldest }}-sqlite" ]; then
             uv run pytest tests -q --cov
           else
             uv run pytest tests -q
@@ -321,7 +330,7 @@ jobs:
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
-          python-version: "3.15"
+          python-version: ${{ needs.tree.outputs.python }}
 
       - name: Install the project and its dev tools
         run: uv sync --dev --locked

@@ -313,19 +313,149 @@ def test_what_a_workflow_installs_comes_from_the_lock(workflow: Path):
     assert loose == []
 
 
-SHIPPED_PYTHON = re.search(r"/python:(3\.\d+)-slim@",
+# From the FROM lines, as the script reads it: a comment can quote an old base.
+SHIPPED_PYTHON = re.search(r"(?m)^\s*FROM\s+(?:--\S+\s+)*\S*/python:(3\.\d+)-slim@",
                            (ROOT / "Dockerfile").read_text(encoding="utf-8")).group(1)
+VERSIONS = ROOT / "tools" / "python_versions.py"
+
+# Every Python a workflow uses comes from tools/python_versions.py, which reads
+# the Dockerfile's base and requires-python. Written in the workflows by hand,
+# the versions went stale each time Dependabot moved the base: 3.12 to 3.14
+# left Postgres on 3.12, and 3.14 to 3.15 failed every job on 2026-12-01.
 
 
-def test_a_release_is_tested_on_the_python_it_ships():
+def _outputs(text: str) -> dict:
+    return dict(line.split("=", 1) for line in text.splitlines())
+
+
+def _read_versions(root: Path) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(VERSIONS), str(root)],
+                          capture_output=True, text=True)
+
+
+def _run_step(steps: list, step_id: str, tmp_path: Path) -> dict:
+    """Run a workflow step's script as the runner would, from the repository
+    root, and return what it wrote to GITHUB_OUTPUT."""
+    step = next((step for step in steps if step.get("id") == step_id), None)
+    assert step is not None, f"no step with id {step_id}"
+    output = tmp_path / "output"
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]], cwd=ROOT, capture_output=True, text=True,
+        env={**os.environ, "GITHUB_OUTPUT": str(output),
+             "PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}"})
+    assert result.returncode == 0, result.stderr
+    return _outputs(output.read_text(encoding="utf-8"))
+
+
+def test_the_pythons_come_from_the_dockerfile_and_requires_python():
+    claim = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+        "project"]["requires-python"]
+    lowest = int(re.fullmatch(r">=\s*3\.(\d+)", claim.strip()).group(1))
+
+    result = _read_versions(ROOT)
+
+    assert result.returncode == 0, result.stderr
+    outputs = _outputs(result.stdout)
+    assert (outputs["shipped"], outputs["oldest"]) == (SHIPPED_PYTHON, f"3.{lowest}")
+    assert json.loads(outputs["supported"]) == [
+        f"3.{minor}" for minor in range(lowest, int(SHIPPED_PYTHON.split(".")[1]) + 1)]
+
+
+def test_a_comment_quoting_an_old_base_is_not_a_base(tmp_path):
+    """Only FROM lines count: a comment about the last bump must not fail
+    every job."""
+    (tmp_path / "Dockerfile").write_text(
+        "# Moved from docker.io/library/python:3.14-slim@sha256:old in December.\n"
+        "FROM docker.io/library/python:3.15-slim@sha256:a AS build\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text('[project]\nrequires-python = ">=3.12"\n',
+                                             encoding="utf-8")
+
+    result = _read_versions(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert _outputs(result.stdout)["shipped"] == "3.15"
+
+
+@pytest.mark.parametrize("dockerfile, claim, named", [
+    ("FROM docker.io/library/python:3.15-slim@sha256:a AS build\n"
+     "FROM docker.io/library/python:3.14-slim@sha256:b AS base\n", ">=3.12", "3.14"),
+    ("FROM debian:13-slim@sha256:a\n", ">=3.12", "python:3.X-slim"),
+    ("FROM docker.io/library/python:3.15-slim@sha256:a\n", "~=3.12", "requires-python"),
+    ("FROM docker.io/library/python:3.11-slim@sha256:a\n", ">=3.12", "3.11"),
+], ids=["bases-disagree", "no-python-base", "unreadable-claim", "ships-below-the-claim"])
+def test_the_pythons_are_refused_rather_than_guessed(tmp_path, dockerfile, claim, named):
+    """A half-read answer would test the wrong interpreter and pass; nothing is
+    written to GITHUB_OUTPUT unless the whole answer is known."""
+    (tmp_path / "Dockerfile").write_text(dockerfile, encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        f'[project]\nrequires-python = "{claim}"\n', encoding="utf-8")
+
+    result = _read_versions(tmp_path)
+
+    assert (result.returncode, result.stdout) == (1, "")
+    assert named in result.stderr
+
+
+def test_ci_tests_every_claimed_python_and_postgres_on_the_shipped_one(tmp_path):
+    """Kept in step by hand, the Postgres leg stayed on 3.12 when the base moved
+    to 3.14, and nothing followed it to 3.15. `tree` reads the versions now, and
+    every job that picks one takes it from there."""
+    jobs = _document(CI)["jobs"]
+    matrix = jobs["test"]["strategy"]["matrix"]
+    hostile = [(step.get("with") or {}).get("python-version") for step in jobs["hostile"]["steps"]
+               if str(step.get("uses", "")).startswith("astral-sh/setup-uv@")]
+
+    assert jobs["tree"]["outputs"]["python"] == "${{ steps.python.outputs.shipped }}"
+    assert jobs["tree"]["outputs"]["oldest"] == "${{ steps.python.outputs.oldest }}"
+    assert jobs["tree"]["outputs"]["pythons"] == "${{ steps.python.outputs.supported }}"
+    assert _run_step(jobs["tree"]["steps"], "python", tmp_path) == _outputs(
+        _read_versions(ROOT).stdout)
+    assert matrix["python"] == "${{ fromJSON(needs.tree.outputs.pythons) }}"
+    assert [leg["python"] for leg in matrix["include"] if leg.get("backend") == "postgres"] == [
+        "${{ needs.tree.outputs.python }}"]
+    assert hostile == ["${{ needs.tree.outputs.python }}"]
+    # Coverage is measured on one leg, the oldest Python on SQLite.
+    assert '"${{ needs.tree.outputs.oldest }}-sqlite"' in "".join(
+        str(step.get("run") or "") for step in jobs["test"]["steps"])
+
+
+def test_a_release_is_tested_on_the_python_it_ships(tmp_path):
     """No version was given, so a release's tests ran on whatever the runner
     had, 3.12, while the image runs the version its base pins."""
-    verify = _document(RELEASE)["jobs"]["verify"]
-    setups = [step.get("with") or {} for step in verify["steps"]
+    steps = _document(RELEASE)["jobs"]["verify"]["steps"]
+    setups = [i for i, step in enumerate(steps)
               if str(step.get("uses", "")).startswith("astral-sh/setup-uv@")]
+    reads = next(i for i, step in enumerate(steps) if step.get("id") == "python")
 
-    assert setups
-    assert [str(setup.get("python-version")) for setup in setups] == [SHIPPED_PYTHON] * len(setups)
+    assert setups and all(
+        steps[i]["with"].get("python-version") == "${{ steps.python.outputs.shipped }}"
+        and reads < i for i in setups)
+    assert _run_step(steps, "python", tmp_path)["shipped"] == SHIPPED_PYTHON
+
+
+def _strings(node, where: str = ""):
+    """Every string in a parsed workflow, with where it is: values, keys and
+    `run` scripts alike. Comments are gone by then, as they should be."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield f"{where}.{key}", str(key)
+            yield from _strings(value, f"{where}.{key}")
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            yield from _strings(value, f"{where}[{i}]")
+    elif node is not None:
+        yield where, str(node)
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda w: w.name)
+def test_no_workflow_names_a_python_version_by_hand(workflow: Path):
+    """Each one written here went stale the next time Dependabot moved the
+    Dockerfile's base, a `run` script's `3.12-sqlite` among them. They come
+    from tools/python_versions.py instead."""
+    named = [(where, text) for where, text in _strings(_document(workflow))
+             if re.search(r"(?<![\w.])3\.1\d(?![\w.])", text)]
+
+    assert named == []
 
 
 def _pulls_docker_hub_through_the_mirror(step: dict) -> bool:
@@ -377,16 +507,6 @@ def test_a_release_runs_the_suite_inside_its_image_before_publishing():
 
     assert in_image
     assert set(in_image) <= set([needs] if isinstance(needs, str) else needs)
-
-
-def test_ci_tests_postgres_on_the_python_it_ships():
-    """Kept in step by hand, ci.yml says, and it was not: the pin moved to 3.14
-    and Postgres stayed on 3.12, the one combination the image runs left
-    untested."""
-    matrix = _document(ROOT / ".github" / "workflows" / "ci.yml")["jobs"]["test"]["strategy"]["matrix"]
-
-    assert [str(leg["python"]) for leg in matrix["include"] if leg.get("backend") == "postgres"] == [
-        SHIPPED_PYTHON]
 
 
 def test_appcore_is_tested_at_the_revision_this_app_pins(tmp_path):

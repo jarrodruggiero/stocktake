@@ -17,14 +17,24 @@ covers the image push to ghcr.io.
 
 ## Python versions — tested, not assumed
 
-`requires-python = ">=3.12"`, and CI tests **every version that claim covers**:
-3.12, 3.13 and 3.14. If one ever has to be dropped, narrow `requires-python` —
-do not quietly stop testing it.
+CI tests **every version `requires-python` claims**, from its floor up to the
+version the image ships. If one ever has to be dropped, narrow `requires-python`
+— do not quietly stop testing it.
 
 Postgres runs on one interpreter, the one the image ships: the version the
-Dockerfile's base pins, which `tests/test_workflows.py` holds this to. The
-interpreter and the backend are independent axes, so the full cross product
-would be six jobs to learn what four already tell us.
+Dockerfile's base pins. The interpreter and the backend are independent axes,
+so the full cross product would be twice the jobs to learn what these tell us.
+
+No workflow names a version. `tools/python_versions.py` reads the Dockerfile
+and `requires-python`, and CI's `tree` job and a release's `verify` job take
+their versions from it, so when Dependabot moves the base, CI follows. Each
+version the workflows named by hand went stale the next time the base moved.
+`tests/test_workflows.py` refuses one written into a workflow again.
+
+A new Python can still fail CI for a real reason: a dependency with no wheel
+for it yet. The base bump on 2026-12-01 needed nine packages upgraded in
+`uv.lock` first, which a Dependabot Docker PR cannot do, and its image build
+said so.
 
 ## Two things that look like decoration and are not
 
