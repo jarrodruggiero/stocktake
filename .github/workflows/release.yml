@@ -61,7 +61,7 @@ jobs:
           # The interpreter the image runs, which its base pins; without one
           # this ran whatever the runner had. tests/test_workflows.py keeps
           # the two in step.
-          python-version: "3.14"
+          python-version: "3.15"
       - run: uv sync --dev --locked
       # The same paths CI lints, held in step by `tests/test_workflows.py`:
       # `appcore` stayed here after it became a dependency, and a tag was the
