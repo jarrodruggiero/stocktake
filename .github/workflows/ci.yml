@@ -138,10 +138,9 @@ jobs:
       fail-fast: false
       matrix:
         # pyproject says `requires-python = ">=3.12"`, so every version that
-        # claim covers is tested — all three were verified green before this
-        # matrix was written. Narrow the claim if one ever has to be dropped;
-        # do not quietly stop testing it.
-        python: ["3.12", "3.13", "3.14"]
+        # claim covers is tested. Narrow the claim if one ever has to be
+        # dropped; do not quietly stop testing it.
+        python: ["3.12", "3.13", "3.14", "3.15"]
         # The app ships on SQLite and claims to run on Postgres. An untested
         # claim is worth nothing, so both are exercised.
         backend: [sqlite]
@@ -155,7 +154,7 @@ jobs:
           # said 3.12 for as long as the base did, then the pin moved to 3.14
           # and this did not follow, so the interpreter the container actually
           # runs was the one combination never tested against Postgres.
-          - python: "3.14"
+          - python: "3.15"
             backend: postgres
 
     services:
@@ -322,7 +321,7 @@ jobs:
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
-          python-version: "3.14"
+          python-version: "3.15"
 
       - name: Install the project and its dev tools
         run: uv sync --dev --locked
