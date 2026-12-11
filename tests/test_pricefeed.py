@@ -3,7 +3,8 @@
 Nothing here touches the network: `_closes` and `yf` are stubbed, which is also
 how the feed is meant to be reasoned about — Yahoo is an unofficial source that
 will break periodically, so the code's job is to fail one symbol at a time and
-keep going.
+keep going. The last test sends one request through the real HTTP client, to
+127.0.0.1.
 
 The feed is the one sanctioned user of an unscoped session (market data is
 shared, and the FX repair pass spans every portfolio), so these tests run
@@ -13,7 +14,11 @@ through `tenancy.unscoped_session` exactly as `pricefeed.main` does.
 from __future__ import annotations
 
 import datetime as dt
+import subprocess
+import sys
+import textwrap
 from decimal import Decimal
+from importlib.metadata import requires
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -1012,3 +1017,49 @@ def test_a_us_quote_belongs_to_new_yorks_day(feed_session, monkeypatch):
 
     live = feed_session.scalars(select(Price.date).where(Price.provisional.is_(True))).all()
     assert live == [dt.date(2026, 8, 12)]
+
+
+# --------------------------------------------------------------------------- #
+# Yahoo's transport
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.slow
+def test_the_feeds_http_client_survives_a_response():
+    """Every test stubs `_closes`, so yfinance's HTTP client, curl_cffi, never
+    ran here: on Python 3.15 its first response segfaulted inside cffi 2.1.0 and
+    0.69.4 crash-looped on its first feed run. A subprocess, so a crash fails
+    this test rather than the run; the server is on 127.0.0.1."""
+    assert any(req.startswith("curl_cffi") for req in requires("yfinance")), (
+        "yfinance no longer fetches with curl_cffi: test the client it does use")
+    script = textwrap.dedent("""
+        import threading
+        from http.server import BaseHTTPRequestHandler
+        from socketserver import TCPServer
+
+        from curl_cffi import requests
+
+        class Ok(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, *args):
+                pass
+
+        # not HTTPServer: binding, it looks the host's name up, which can take 35 s
+        server = TCPServer(("127.0.0.1", 0), Ok)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        # as yfinance's new_session() makes it
+        session = requests.Session(impersonate="chrome")
+        response = session.get(f"http://127.0.0.1:{server.server_address[1]}/", timeout=10)
+        print(response.status_code, response.content.decode())
+    """)
+
+    # faulthandler: a crash prints its stack, not just exit -11
+    result = subprocess.run([sys.executable, "-X", "faulthandler", "-c", script],
+                            capture_output=True, text=True, timeout=120)
+
+    assert result.returncode == 0, f"exit {result.returncode}\n{result.stdout}\n{result.stderr}"
+    assert result.stdout.split() == ["200", "ok"]
