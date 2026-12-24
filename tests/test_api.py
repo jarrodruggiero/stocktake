@@ -668,6 +668,91 @@ def test_the_fy_endpoint_names_a_sale_of_more_than_was_held(client, session_fact
     assert {key for key, value in cgt.items() if value is not None} == {"oversold"}
 
 
+def _add(rows: list[dict], key: str) -> Decimal:
+    return sum((Decimal(str(row[key])) for row in rows), Decimal(0))
+
+
+@freeze_time(ref.TODAY)
+def test_a_years_income_is_listed_by_holding_and_adds_up(client, session_factory, furnished):
+    """What a tax return needs: a company's dividend, a fund's distribution and
+    foreign income go in different places, so a total alone can't be used."""
+    portfolio_id, user_id = furnished
+    with bound(session_factory, portfolio_id, user_id) as s:
+        nova = fac.make_instrument(s, "NOVA", exchange="NASDAQ", currency="USD",
+                                   asset_class="share", name="Nova Corp")
+        fac.add_trade(s, nova, "2023-08-01", "buy", 100, "10.00", fx_rate="1.50")
+        paid = fac.add_dividend(s, nova, "2024-03-01", "85.00", fx_rate="1.50")
+        paid.withholding_tax = Decimal("15.00")
+        acme = fac.make_instrument(s, "ACME", asset_class="share")
+        fac.add_dividend(s, acme, "2023-10-02", "70.00", franking_credits="30.00")
+        s.commit()
+    raw = issue_key(session_factory, portfolio_id, created_by=user_id)
+
+    income = client.get(f"/api/v1/fy/{ref.FY2024}", headers=bearer(raw)).json()["income"]
+
+    rows = income["holdings"]
+    [foreign] = [row for row in rows if row["ticker"] == "NOVA"]
+    assert foreign == {
+        "ticker": "NOVA", "name": "Nova Corp", "exchange": "NASDAQ", "currency": "USD",
+        "asset_class": "share", "cash": 127.5, "franking_credits": 0.0,
+        "foreign_tax_withheld": 22.5, "dividends_missing_franking": 1}
+    assert [row["ticker"] for row in rows] == ["ACME", "NOVA"]
+    for key in ("cash", "franking_credits", "foreign_tax_withheld",
+                "dividends_missing_franking"):
+        assert _add(rows, key) == Decimal(str(income[key])), key
+
+
+@freeze_time(ref.TODAY)
+def test_a_years_sales_are_listed_by_parcel_and_add_up(client, session_factory, furnished):
+    portfolio_id, user_id = furnished
+    with bound(session_factory, portfolio_id, user_id) as s:
+        widget = fac.make_instrument(s, "WIDGET", asset_class="share", name="Widget Ltd")
+        fac.add_trade(s, widget, "2021-08-02", "buy", 60, "5.00")
+        fac.add_trade(s, widget, "2024-01-10", "buy", 60, "2.00")
+        fac.add_trade(s, widget, "2024-05-06", "sell", 100, "4.00")
+        s.commit()
+    raw = issue_key(session_factory, portfolio_id, created_by=user_id)
+
+    cgt = client.get(f"/api/v1/fy/{ref.FY2024}", headers=bearer(raw)).json()["cgt"]
+
+    parcels = cgt["parcels"]
+    assert [row for row in parcels if row["ticker"] == "WIDGET"] == [
+        {"ticker": "WIDGET", "name": "Widget Ltd", "exchange": "ASX", "event": "sale",
+         "date": "2024-05-06", "acquired": acquired, "units": units, "proceeds": proceeds,
+         "cost_base": cost, "gain": proceeds - cost, "gain_from_july_2027": None,
+         "discountable": held}
+        for acquired, units, proceeds, cost, held in (
+            ("2021-08-02", 60.0, 240.0, 300.0, True), ("2024-01-10", 40.0, 160.0, 80.0, False))]
+    gains = [row for row in parcels if row["gain"] > 0]
+    assert _add([row for row in gains if row["discountable"]], "gain") == Decimal(
+        str(cgt["gains_discountable"]))
+    assert _add([row for row in gains if not row["discountable"]], "gain") == Decimal(
+        str(cgt["gains_other"]))
+    assert -_add([row for row in parcels if row["gain"] < 0], "gain") == Decimal(
+        str(cgt["losses"]))
+
+
+@freeze_time(ref.TODAY)
+def test_a_parcel_with_no_exchange_rate_is_listed_with_no_gain(client, session_factory,
+                                                               furnished):
+    portfolio_id, user_id = furnished
+    with bound(session_factory, portfolio_id, user_id) as s:
+        nova = fac.make_instrument(s, "NOVA", exchange="LSE", currency="GBP",
+                                   asset_class="share")
+        fac.add_trade(s, nova, "2023-08-01", "buy", 100, "10.00")
+        fac.add_trade(s, nova, "2023-09-01", "sell", 100, "12.00")
+        fac.add_dividend(s, nova, "2023-08-20", "5.00")
+        s.commit()
+    raw = issue_key(session_factory, portfolio_id, created_by=user_id)
+
+    payload = client.get(f"/api/v1/fy/{ref.FY2024}", headers=bearer(raw)).json()
+
+    [parcel] = [row for row in payload["cgt"]["parcels"] if row["ticker"] == "NOVA"]
+    assert (parcel["proceeds"], parcel["cost_base"], parcel["gain"]) == (None, None, None)
+    [paid] = [row for row in payload["income"]["holdings"] if row["ticker"] == "NOVA"]
+    assert (paid["cash"], paid["foreign_tax_withheld"]) == (None, None)
+
+
 @pytest.mark.parametrize("year", [1999, 2101])
 def test_a_year_outside_the_supported_range_is_rejected(client, session_factory, furnished,
                                                         year):
