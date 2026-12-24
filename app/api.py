@@ -47,6 +47,10 @@ def _num(value: Decimal | None) -> float | None:
     return round(float(value), 8) if value is not None else None
 
 
+def _which(inst: Instrument) -> dict:
+    return {"ticker": inst.ticker, "name": inst.name, "exchange": inst.exchange}
+
+
 @router.get("/portfolios")
 def get_portfolios(request: Request) -> dict:
     """The portfolios this key reaches now, and what it may do in each — how a
@@ -264,6 +268,21 @@ def get_fy(request: Request, year: int) -> dict:
                 "grossed_up": _num(r["income_cash"] + r["income_franking"]
                                    + r["income_withholding"]),
                 "dividends_missing_franking": r["franking_missing"],
+                # The totals above, by holding: on a return, a company's dividend,
+                # a fund's distribution and foreign income go in different places.
+                "holdings": [
+                    {
+                        **_which(row.instrument),
+                        "currency": row.instrument.currency,
+                        "asset_class": row.instrument.asset_class,
+                        # Null without a rate, and left out of the totals.
+                        "cash": _num(row.cash),
+                        "franking_credits": _num(row.franking),
+                        "foreign_tax_withheld": _num(row.withholding),
+                        "dividends_missing_franking": row.franking_missing,
+                    }
+                    for row in r["income"]
+                ],
             },
             "cgt": {
                 # A sale of more units than were held then, which this year's
@@ -292,6 +311,28 @@ def get_fy(request: Request, year: int) -> dict:
                     # quarter, or of a close in the week before 1 July 2027.
                     "awaiting_cpi": cgt.awaiting_cpi,
                     "unvalued": cgt.unvalued,
+                    # What the gains and losses above are made of. A return may
+                    # be for one of the two people a portfolio belongs to, and
+                    # losses come off their other gains before the discount.
+                    "parcels": [
+                        {
+                            **_which(sale.instrument),
+                            "event": sale.event,
+                            "date": sale.date.isoformat(),
+                            "acquired": parcel.acquired.isoformat(),
+                            "units": _num(parcel.quantity),
+                            "proceeds": _num(parcel.proceeds),
+                            "cost_base": _num(parcel.cost),
+                            # Null without a rate, and left out of the totals.
+                            # From 1 July 2027 it is less by any indexation.
+                            "gain": _num(parcel.gain),
+                            "gain_from_july_2027": (
+                                _num(parcel.indexed_gain) if parcel.new_rules else None),
+                            "discountable": parcel.discountable,
+                        }
+                        for sale in cgt.disposals
+                        for parcel in sale.parcels
+                    ],
                 }.items()},
                 "oversold": [
                     {

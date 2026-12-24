@@ -481,6 +481,11 @@ def test_the_api_gives_the_gains_from_1_july_2027_and_the_minimum_tax_gain(clien
     assert (cgt["gains_discountable"], cgt["gains_from_july_2027"], cgt["minimum_tax_gain"],
             cgt["net_capital_gain"]) == (490, 430, 430, 675)
     assert (cgt["awaiting_cpi"], cgt["unvalued"]) == ([], [])
+    # The same, from the parcel: 60 of what it sold for is indexation, not gain.
+    [parcel] = cgt["parcels"]
+    assert (parcel["gain"], parcel["gain_from_july_2027"], parcel["discountable"]) == (
+        920, 430, True)
+    assert parcel["proceeds"] - parcel["cost_base"] - parcel["gain"] == 60
 
 
 @freeze_time("2029-01-15")
@@ -490,3 +495,4 @@ def test_the_api_names_a_sale_its_totals_leave_out(client, session_factory, miss
     cgt = _fy_api(client, session_factory, **missing)
 
     assert (cgt[named], cgt["net_capital_gain"]) == (["ALPHA"], 0)
+    assert [parcel["gain"] for parcel in cgt["parcels"]] == [None]
