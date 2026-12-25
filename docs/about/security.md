@@ -27,6 +27,9 @@
   A key never does more than its creator can do now: deactivate them and their
   keys stop; remove them from a portfolio and their keys stop reaching it; make
   them a viewer and a write key reads only there.
+- **A key to another app** — Sundries, if you connect it — is stored as you
+  pasted it, because it has to be sent. It is never shown again or logged, and
+  disconnecting removes it. Make it read only: that is all it is used for.
 
 ## What it does not protect against, and why
 

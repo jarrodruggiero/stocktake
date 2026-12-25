@@ -154,6 +154,11 @@ WITHHELD_TABLES: dict[str, str] = {
     "investment_plan": "The DCA schedule is published through /schedule, not per row.",
     "investment_plan_entry": "The rotation behind a plan, served through /schedule.",
     "planned_purchase": "Individual due dates, served through /schedule.",
+    "link": "Another app's key, kept because it has to be sent. Credential material.",
+    "cash_account": (
+        "Balances read from Sundries. An app that wants them should ask Sundries: "
+        "one that reads both would count them twice (decisions.md #152)."
+    ),
 }
 
 

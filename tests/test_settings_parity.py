@@ -146,6 +146,7 @@ EXAMPLES: dict[str, str] = {
     "auth.oidc.client_id": "As above.",
     "auth.oidc.client_secret": "As above, and a credential.",
     "auth.oidc.redirect_uri": "As above.",
+    "links.sundries": "Where Sundries might be; unset is not connected.",
 }
 
 

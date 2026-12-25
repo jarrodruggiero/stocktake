@@ -584,3 +584,42 @@ def test_0021_adds_income_support_to_every_portfolio_as_not(tmp_path: Path):
     columns = [row[1] for row in conn.execute("PRAGMA table_info(portfolio)")]
     conn.close()
     assert "income_support" not in columns and "income_tax_rate" in columns
+
+
+def test_0022_adds_the_linked_apps_beside_what_is_there(tmp_path: Path):
+    """Two new tables, empty, that go with the portfolio they belong to."""
+    path = tmp_path / "links.db"
+    cfg = _config(path)
+    command.upgrade(cfg, "0021")
+    conn = sqlite3.connect(path)
+    conn.execute("INSERT INTO portfolio (id, name, created_at, income_tax_rate) "
+                 "VALUES (1, 'Main', '2026-01-01', 30), (2, 'Other', '2026-01-01', NULL)")
+    conn.commit()
+    conn.close()
+
+    command.upgrade(cfg, "0022")
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.executescript("""
+        INSERT INTO link (id, portfolio_id, app, key, created_at)
+        VALUES (1, 1, 'sundries', 'snd_one', '2026-07-30'),
+               (2, 2, 'sundries', 'snd_two', '2026-07-30');
+        INSERT INTO cash_account (id, portfolio_id, remote_id, name, kind, counted)
+        VALUES (1, 1, 1, 'Rainy day', 'savings', 1), (2, 2, 1, 'Rainy day', 'savings', 1);
+    """)
+    for twice in ("INSERT INTO link (portfolio_id, app, key, created_at) "
+                  "VALUES (1, 'sundries', 'snd_three', '2026-07-30')",
+                  "INSERT INTO cash_account (portfolio_id, remote_id, name, kind, counted) "
+                  "VALUES (1, 1, 'Again', 'savings', 0)"):
+        with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+            conn.execute(twice)
+    conn.execute("DELETE FROM portfolio WHERE id = 2")
+    left = [conn.execute(f"SELECT portfolio_id FROM {table}").fetchall()
+            for table in ("link", "cash_account")]
+    kept = conn.execute("SELECT id, income_tax_rate FROM portfolio").fetchall()
+    conn.commit()
+    conn.close()
+
+    assert left == [[(1,)], [(1,)]] and kept == [(1, 30)]
+    command.downgrade(cfg, "0021")
+    assert not {"link", "cash_account"} & _tables(path)

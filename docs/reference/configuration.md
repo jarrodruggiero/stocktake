@@ -281,6 +281,16 @@ auth:
 #   attempt_retention_days: 30   # failed sign-ins are kept only to drive lockout
 #   staged_upload_hours: 24      # a half-finished import holds real trade data
 
+# ── The other apps ──────────────────────────────────────────────────────────
+# Where Sundries is, as this server reaches it, so that the cash in your
+# accounts shows beside what your shares are worth. An address is set here, or
+# by an administrator in Admin → Settings, and never by anybody else: this
+# server makes requests to it. Each portfolio's owner then connects it under
+# Admin → Linked apps, with a read-only key made in Sundries.
+# links:
+#   sundries: http://192.0.2.10:8001
+#   refresh_hours: 6     # 0 fetches only when somebody asks
+
 # ── Metrics ─────────────────────────────────────────────────────────────────
 # A Prometheus endpoint at /metrics. OFF by default: every other route needs a
 # session, and a scraper has none, so this is the one anonymous endpoint in the

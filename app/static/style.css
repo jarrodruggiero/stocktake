@@ -245,6 +245,9 @@ a { color: var(--accent); }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: var(--sp-3); margin-top: var(--sp-3); }
+/* Six in one row are too narrow for a six-figure sum at any width, and five and one
+   leaves one alone. A phone has its own rule, two up. */
+@media (min-width: 48.01rem) { .tiles.six { grid-template-columns: repeat(3, 1fr); } }
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: 0.15rem;
   box-shadow: var(--shadow-sm); }
@@ -270,7 +273,7 @@ a { color: var(--accent); }
   border-radius: var(--radius); box-shadow: var(--shadow-sm); }
 table { border-collapse: collapse; width: 100%; }
 th, td { padding: var(--sp-2) var(--sp-3); text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
-tbody tr:last-child td { border-bottom: none; }
+tbody tr:last-child td, tbody tr:last-child th { border-bottom: none; }
 thead th { background: var(--sunken); }
 th { color: var(--muted); font-size: var(--fs-label); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
 /* Row hover, scoped to real data tables. Unscoped it also caught the calendar,
@@ -341,8 +344,9 @@ select:focus-visible, textarea:focus-visible {
    out for headings, which turned a device somebody named "My phone" into
    "MY PHONE". `th, td` is also nowrap everywhere else, because columns of
    numbers must not reflow — a name is prose, and holding it on one line pushed
-   both of these tables into a horizontal scroll on a phone. */
+   these tables into a horizontal scroll on a phone. */
 .methods th[scope="row"],
+.accounts th[scope="row"],
 .keys th[scope="row"] {
   font-weight: 500; text-align: left; white-space: normal;
   text-transform: none; letter-spacing: 0;

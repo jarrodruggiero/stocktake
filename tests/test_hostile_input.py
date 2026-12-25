@@ -53,7 +53,7 @@ from test_pricefeed import stub_yf
 
 import factories as fac
 from app import auth as auth_mod
-from app import configfile, invites, plans, statements, tenancy, theming
+from app import cash, configfile, invites, plans, statements, tenancy, theming
 from app import main as main_mod
 from app.models import (
     ApiKey,
@@ -241,6 +241,8 @@ FIRST_RUN = {"/setup", "/setup/database", "/setup/database/test", "/setup/profil
 MID_WIZARD = {"/setup/2fa", "/setup/2fa/skip", "/setup/portfolio", "/setup/features",
               "/setup/environment", "/setup/finish"}
 SCHEDULE = {"/schedule/complete", "/schedule/skip", "/schedule/delete"}
+CONNECTED = {"/admin/apps", "/admin/apps/sundries/counted", "/admin/apps/sundries/sync",
+             "/admin/apps/sundries/disconnect"}
 
 # What Yahoo answers while this runs: a provider is input too. Stubbed where
 # yfinance would be, so `pricefeed.lookup` itself runs. Only the name is
@@ -368,6 +370,9 @@ def _world(route: APIRoute, client, session_factory) -> World:
             "name": "Regular buys", "interval_days": "28", "amount": "500",
             "brokerage": "9.50", "start_date": WHEN, "tickers": "ACME",
             "_csrf": world.csrf()})
+    if route.path in CONNECTED:
+        client.post("/admin/apps/sundries/connect", headers=HTML, follow_redirects=False,
+                    data={"api_key": "snd_careful", "_csrf": world.csrf()})
     return world
 
 
@@ -476,6 +481,7 @@ def _typed(world: World, route: APIRoute, n: int, made: dict) -> dict:
         # Simulate sale: ten of ACME's hundred, at 30% and the 2% levy.
         "income_tax_rate": "30", "medicare_levy": "2", "percent": "50", "fill": "",
         "units_{instrument_id}": "10", "brokerage_{instrument_id}": "9.50",
+        "api_key": "snd_careful",
     }
     values.update(made)
     path = route.path
@@ -487,6 +493,9 @@ def _typed(world: World, route: APIRoute, n: int, made: dict) -> dict:
             s.commit()
     elif path == "/holdings/add":
         values["ticker"] = f"ADD{n}"
+    elif path == "/admin/apps/sundries/counted":
+        with world.bound() as s:
+            values["account"] = [str(one.id) for one in cash.accounts(s)]
     elif path == "/api/v1/dividends":
         values["cash_amount"] = f"{10 + n}.00"      # the same dividend twice is a 409
     elif path == "/trade/{trade_id}/move":
@@ -731,7 +740,7 @@ def _failure(exc: BaseException) -> str:
 
 
 @pytest.fixture
-def sandbox(monkeypatch, tmp_path):
+def sandbox(monkeypatch, tmp_path, sundries):
     """Everything outside the database a route can touch, pointed somewhere
     harmless, and Yahoo answering with `YAHOO_SAYS`.
 

@@ -103,9 +103,9 @@ GATED = sorted((_method(r), r.path, JUST_BELOW[gate])
 
 
 @pytest.fixture
-def contained(monkeypatch, tmp_path):
+def contained(monkeypatch, tmp_path, sundries):
     """What test_hostile_input's `sandbox` points away: the config file, the
-    formats folder, staging, Yahoo and the restart. Copied rather than
+    formats folder, staging, Yahoo, Sundries and the restart. Copied rather than
     imported, because it is a fixture."""
     from pathlib import Path
 
@@ -207,6 +207,8 @@ OWNER_ROUTES = {
     "POST /portfolio/settings",
     "POST /members/add", "POST /members/invite", "POST /members/invite/{invite_id}/revoke",
     "POST /members/{member_id}/role", "POST /members/{member_id}/remove",
+    "POST /admin/apps/sundries/connect", "POST /admin/apps/sundries/counted",
+    "POST /admin/apps/sundries/disconnect",
 }
 
 

@@ -26,10 +26,12 @@ from sqlalchemy.orm import Session, with_loader_criteria
 
 from .models import (
     MEMBER_ROLES,
+    CashAccount,
     CorporateAction,
     Dividend,
     HoldingPref,
     InvestmentPlan,
+    Link,
     PlannedPurchase,
     PortfolioMember,
     SavedChart,
@@ -45,6 +47,8 @@ SCOPED_MODELS = (
     PlannedPurchase,
     HoldingPref,
     InvestmentPlan,
+    Link,
+    CashAccount,
 )
 
 # Owned by a person rather than a portfolio (their charts follow them between

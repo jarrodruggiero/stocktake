@@ -24,24 +24,26 @@ from sqlalchemy.orm import selectinload
 import factories as fac
 from app import queries, tenancy
 from app.models import (
+    CashAccount,
     CorporateAction,
     Dividend,
     FxRate,
     HoldingPref,
     Instrument,
     InvestmentPlan,
+    Link,
     PlannedPurchase,
     Price,
     SavedChart,
     Trade,
 )
 
-# Every model the filter is supposed to cover — the five portfolio-scoped ones
+# Every model the filter is supposed to cover — the portfolio-scoped ones
 # plus the user-scoped chart. Written out rather than read off
 # tenancy.SCOPED_MODELS on purpose: dropping a model from that tuple has to make
 # a test fail, and a test that imports its own expectation cannot notice.
 PERSONAL_MODELS = [Trade, Dividend, CorporateAction, PlannedPurchase, HoldingPref,
-                   InvestmentPlan, SavedChart]
+                   InvestmentPlan, Link, CashAccount, SavedChart]
 
 
 def _chart(name: str, *, user_id: int | None, portfolio_id: int | None) -> SavedChart:

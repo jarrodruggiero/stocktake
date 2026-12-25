@@ -96,7 +96,7 @@ x-casaos:
       Privacy is the point. Only ticker symbols ever leave your server, and only
       to fetch prices — never your holdings, quantities or balances. Dividend
       statements are parsed locally, with no cloud OCR. Turn the price feed off
-      and it makes no outbound requests at all.
+      and it contacts nothing you haven't connected yourself.
 
 
       Runs on SQLite by default: one file, nothing else to install. Postgres is

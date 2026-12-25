@@ -42,6 +42,7 @@ Two consequences worth internalising:
 | `moves.py` | Handing a holding's rows to another portfolio: what has to travel with what. |
 | `money.py` | Rendering an amount so it says which currency it is, and reading one in: a figure that is finite and fits its column. |
 | `brokerage.py` | What a portfolio's broker charges, for the trade form to suggest. |
+| `cash.py` | What is in the owner's accounts, read from Sundries and shown beside the portfolio, in no total. |
 | `cpi.py` | The ABS's CPI by quarter, and the indexation factor the 2027 CGT rules use. |
 | `simulate.py` | Selling today, worked out and never recorded: what a sale would bring home after tax. |
 
@@ -98,7 +99,9 @@ Two loops, started at application startup and independent on purpose.
   signed in and a market they hold is trading.
 
 `maintenance.py` runs on its own daily schedule rather than riding along with
-the feed, so turning the feed off does not silently stop sessions expiring.
+the feed, so turning the feed off does not silently stop sessions expiring. So
+does `cash.py`, which asks Sundries for each portfolio that has it connected
+every `links.refresh_hours`: a page reads what was saved and never waits on it.
 
 ## The two rules that keep it safe
 

@@ -993,6 +993,66 @@ class CpiQuarter(Base):
     fetched_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
+class Link(Base):
+    """Another app this portfolio reads from: Sundries, for cash (app/cash.py).
+
+    `key` is that app's API key as issued, because it has to be sent. It is a
+    live credential at rest: never rendered back, never logged, and removed
+    with the link.
+    """
+
+    __tablename__ = "link"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portfolio_id: Mapped[int] = mapped_column(
+        ForeignKey("portfolio.id", ondelete="CASCADE"), index=True
+    )
+    app: Mapped[str] = mapped_column(String(32))
+    key: Mapped[str] = mapped_column(String(255))
+    # Which of its budgets, and that budget's name, so the page can say which
+    # without asking.
+    remote_id: Mapped[int | None] = mapped_column(Integer)
+    remote_name: Mapped[str | None] = mapped_column(String(80))
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow
+    )
+    # The last attempt, and the last that worked: a page has to be able to say
+    # its figures are old without a request to find out.
+    tried_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    synced_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    problem: Mapped[str | None] = mapped_column(String(300))
+
+    __table_args__ = (
+        UniqueConstraint("portfolio_id", "app", name="uq_link_portfolio_app"),
+    )
+
+
+class CashAccount(Base):
+    """An account in Sundries, as it last sent it. The balance is Sundries' to
+    say and `counted` the owner's: whether it is money this portfolio has."""
+
+    __tablename__ = "cash_account"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portfolio_id: Mapped[int] = mapped_column(
+        ForeignKey("portfolio.id", ondelete="CASCADE"), index=True
+    )
+    remote_id: Mapped[int] = mapped_column(Integer)     # its id in Sundries
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(16))       # cash.KINDS
+    # None until somebody records one there. Never zero, which is a balance.
+    balance: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    as_at: Mapped[dt.date | None] = mapped_column(Date)
+    counted: Mapped[bool] = mapped_column(Boolean)
+
+    __table_args__ = (
+        UniqueConstraint("portfolio_id", "remote_id", name="uq_cash_account_remote"),
+    )
+
+
 class InvestmentPlan(Base):
     """A repeating buy rotation, edited in the app rather than configured.
 

@@ -145,6 +145,18 @@ class MetricsSettings(BaseModel):
     enabled: bool = False
 
 
+class LinkSettings(BaseModel):
+    """The other apps in the suite, as this server reaches them — `app/cash.py`.
+
+    Written down by whoever runs the install, never typed in by a portfolio's
+    owner: this server makes requests to what is here.
+    """
+
+    sundries: str | None = None       # e.g. http://192.0.2.10:8001
+    # How often what they hold is fetched. 0 is only when somebody asks.
+    refresh_hours: int = 6
+
+
 class PriceFeedSettings(BaseModel):
     enabled: bool = True
     hour: int = 18
@@ -304,6 +316,7 @@ class PortfolioSettings(BaseAppSettings):
     auth: AuthSettings = AuthSettings()
     maintenance: MaintenanceSettings = MaintenanceSettings()
     metrics: MetricsSettings = MetricsSettings()
+    links: LinkSettings = LinkSettings()
     features: FeatureSettings = FeatureSettings()
 
     # A block whose every line is commented out parses as null, not as an
@@ -312,8 +325,8 @@ class PortfolioSettings(BaseAppSettings):
     # refusing to start, because the alternative is a config file that breaks
     # by being tidied. `database` is the exception, refused by `db.start`.
     _empty_means_defaults = field_validator(
-        "database", "price_feed", "imports", "auth", "maintenance", "metrics", "features",
-        mode="before",
+        "database", "price_feed", "imports", "auth", "maintenance", "metrics", "links",
+        "features", mode="before",
     )(lambda v: {} if v is None else v)
 
     @model_validator(mode="after")

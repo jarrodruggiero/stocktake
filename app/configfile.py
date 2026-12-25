@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import tempfile
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -29,7 +30,7 @@ class Option:
 
     path: tuple[str, ...]      # where it sits in the YAML, e.g. ("auth", "cookie_secure")
     label: str
-    kind: str                  # text | int | bool | date | choice | list
+    kind: str                  # text | url | int | bool | date | choice | list
     blurb: str
     restart: bool = False      # does a change wait for a restart?
     optional: bool = False     # a text field that may be left empty, written as unset (a list may always be)
@@ -158,6 +159,12 @@ OPTIONS: tuple[Option, ...] = (
     Option(("metrics", "enabled"), "Prometheus metrics", "bool",
            "Whether /metrics is served. It publishes machine health only — no "
            "holdings, no values."),
+
+    Option(("links", "sundries"), "Sundries address", "url",
+           "Where Sundries is, as this server reaches it.", optional=True),
+    Option(("links", "refresh_hours"), "Fetch from linked apps (hours)", "int",
+           "How often figures from the other apps are fetched. 0 is only when asked.",
+           minimum=0, maximum=168),
 
     Option(("imports", "max_upload_mb"), "Maximum upload (MB)", "int",
            "The largest file an import will accept.", minimum=1, maximum=200),
@@ -359,7 +366,23 @@ def coerce(option: Option, raw: str) -> Any:
         if option.optional:
             return None
         raise ValueError(f"{option.label} cannot be empty.")
+    if option.kind == "url":
+        return _address(option.label, raw)
     return raw
+
+
+def _address(label: str, raw: str) -> str:
+    """Another server's address, as this one will use it: a scheme, a host, and
+    at most a path. Credentials in it would be shown to every administrator."""
+    try:
+        parts = urllib.parse.urlsplit(raw)
+        parts.port  # noqa: B018 - read for the ValueError a bad one raises
+    except ValueError:
+        parts = None
+    if (parts is None or parts.scheme not in ("http", "https") or not parts.hostname
+            or any(mark in raw for mark in "@?#")):
+        raise ValueError(f"{label} must be a web address, such as http://192.0.2.10:8000.")
+    return raw.rstrip("/")
 
 
 def not_yet_provided(values: dict[str, Any]) -> dict[str, Any]:

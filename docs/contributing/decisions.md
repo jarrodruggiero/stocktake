@@ -64,6 +64,9 @@ residual was applied to it.
 **9. Only ticker symbols leave the machine.** No quantities, no holdings, no
 telemetry. Statement parsing and OCR are local subprocesses with no network.
 This is the app's headline promise and it constrains every new integration.
+`price_feed.enabled` governs every request for market data. An app of the
+owner's own that they connected is asked for what it holds, and told nothing
+(#152).
 
 ## Market data
 
@@ -1569,3 +1572,21 @@ cannot know who does, so it is the portfolio's setting, `income_support`, which
 the owner ticks and the API sets beside the rates. It records the fact, not the
 conclusion, so a client that knows the payments sets it without knowing the
 rule.
+
+**152. Cash is read from Sundries, and is in no total.** Sundries, the budget app
+of the same suite, has the accounts, so a balance is never typed here. It is
+fetched with a read key the portfolio's owner makes there, from an address only
+an administrator sets, because this server makes a request to it. The dashboard
+shows it beside the total value and nothing else counts it: money moved into
+savings would read as a gain, and money spent as a loss, and taking the flows
+out again needs every transaction rather than a balance. It is not on the API,
+because an app that reads both would count it twice.
+
+Only savings count until the owner says otherwise, since an everyday account is
+mostly spent before it is invested, and a card never comes over, being what is
+owed. An answer is refused whole if any of it can't be read: a total with an
+account missing looks like any other total. What is kept is dated, and the tile
+shows the date of the oldest balance in it, so a page never waits on Sundries,
+never goes blank because it is down, and never says a figure is newer than it
+is. Disconnecting removes the accounts with the key, because nothing would be
+keeping them up to date.

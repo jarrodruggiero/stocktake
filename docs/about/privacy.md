@@ -8,7 +8,7 @@ it does, rather than gesturing at "privacy-focused".
 
 **Ticker symbols, to public market-data services**, and from late 2027 a request
 for the published Consumer Price Index, which names the statistic and nothing
-else. That is the complete list.
+else. That is the complete list, until you connect something of your own.
 
 To fetch a price, the app asks a provider what `ALPHA.AX` closed at. It does not
 say how many you hold, what you paid, when you bought, who you are, or that the
@@ -27,6 +27,10 @@ Providers used by default:
 You can see exactly which source served each figure — the `source` column is
 stored per row, and the dashboard says so when a fallback was used.
 
+**If you connect your own Sundries**, the app asks it what is in your accounts.
+The request goes to the address set in your configuration and nowhere else. It
+carries the key you made there, and says nothing about what you hold.
+
 ## What never leaves
 
 - **Holdings, quantities, prices paid, balances, gains.** Never transmitted.
@@ -36,13 +40,15 @@ stored per row, and the dashboard says so when a fallback was used.
   database.
 - **Anything at all, if you turn the price feed off.** Set
   `price_feed.enabled: false` and the app makes no outbound requests
-  whatsoever, apart from signing in through a single sign-on provider, if you
-  set one up. You keep the app; you enter prices yourself.
+  whatsoever, apart from signing in through a single sign-on provider and
+  reading your own Sundries, if you set either up. You keep the app; you enter
+  prices yourself.
 
 ## No telemetry
 
 No analytics. No crash reporting. No usage statistics. No update check. No
-outbound request that is not fetching a price you asked for, or the CPI.
+outbound request that is not fetching a price you asked for, the CPI, or a
+balance from an app of your own that you connected.
 
 There is no build flag or setting for this, because there is nothing to turn
 off.
