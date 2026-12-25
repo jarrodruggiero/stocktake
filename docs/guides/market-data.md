@@ -39,7 +39,7 @@ price_feed:
   quotes_enabled: false   # no live quotes either
 ```
 
-With both off, nothing outbound happens at all. You can still record trades, run
+With both off, no market data is asked for at all. You can still record trades, run
 reports and enter prices yourself — the app simply stops asking anyone for
 numbers.
 

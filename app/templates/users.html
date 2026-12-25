@@ -3,11 +3,7 @@
 {% block content %}
 
 <h1>Admin <small>accounts</small></h1>
-<div class="subnav">
-  <a href="/admin">This portfolio</a>
-  <a href="/admin/accounts" class="on">Accounts</a>
-  <a href="/admin/settings">Settings</a>
-</div>
+{% with tab = "accounts" %}{% include "_admintabs.html" %}{% endwith %}
 <p class="note">Accounts for everyone who uses this tracker. Each starts with a portfolio of
 its own; share yours from <a href="/admin">This portfolio</a>.</p>
 

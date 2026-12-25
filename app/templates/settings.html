@@ -3,11 +3,7 @@
 {% block content %}
 
 <h1>Admin <small>settings</small></h1>
-<div class="subnav">
-  <a href="/admin">This portfolio</a>
-  <a href="/admin/accounts">Accounts</a>
-  <a href="/admin/settings" class="on">Settings</a>
-</div>
+{% with tab = "settings" %}{% include "_admintabs.html" %}{% endwith %}
 
 <p class="note">Application-wide settings, held in <code>{{ config_path }}</code>. Your own
 preferences live on <a href="/profile">your profile</a>.</p>
@@ -69,7 +65,7 @@ preferences live on <a href="/profile">your profile</a>.</p>
         </select>
         {% else %}
         <input id="f-{{ opt.name }}" name="{{ opt.name }}"
-               type="{{ 'number' if opt.kind == 'int' else ('date' if opt.kind == 'date' else 'text') }}"
+               type="{{ {'int': 'number', 'date': 'date', 'url': 'url'}.get(opt.kind, 'text') }}"
                value="{{ values[opt.name] if values[opt.name] is not none else '' }}"
                {% if opt.minimum is not none %}min="{{ opt.minimum }}"{% endif %}
                {% if opt.maximum is not none %}max="{{ opt.maximum }}"{% endif %}

@@ -54,7 +54,7 @@
     Privacy is the point: only ticker symbols ever leave your server, to fetch
     prices. No holdings, no balances, no telemetry, no phone-home. Dividend
     statements are parsed locally — no cloud OCR. Turn the price feed off and
-    it makes no outbound requests at all.
+    it contacts nothing you haven't connected yourself.
 
     Runs on SQLite by default: one file in appdata, nothing else to install.
     Postgres is supported if you already run one.

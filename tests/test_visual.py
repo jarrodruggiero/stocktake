@@ -22,6 +22,7 @@ configuration into every test that ran afterwards.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -53,11 +54,12 @@ PAGES = [
     "8-finish", "9-restarting", "10-dashboard", "11-profile", "11b-passkeys",
     "11c-profile-portfolios", "12-charts", "12b-chart-builder", "13-login", "14-recover", "15-instruments",
     "16-dashboard-holdings", "16a-trade-edit", "16b-action", "16c-holding",
-    "16d-distribution", "16e-fy", "16f-simulate", "17-dashboard-sorted",
+    "16d-distribution", "16e-fy", "16f-simulate", "16g-dashboard-cash",
+    "17-dashboard-sorted",
     "17b-holdings-blocked",
     "17c-dashboard-gain-pct", "18-imports", "18b-imports-templates", "18c-broker-designer", "18d-csv-preview",
     "19-plan-empty", "20-plan", "21-plan-editing", "22-admin", "22b-invite",
-    "23-admin-settings",
+    "23-admin-settings", "24-linked-apps", "24b-linked-apps-connected",
 ]
 
 PROBE = (ROOT / "tests" / "visual_probe.js").read_text(encoding="utf-8")
@@ -109,8 +111,14 @@ def probe(page: Path, width: int) -> dict:
         instrumented = Path(tmp) / "page.html"
         instrumented.write_text(
             page.read_text(encoding="utf-8").replace("</body>", f"<script>{PROBE}</script></body>"), encoding="utf-8")
+        return measured(instrumented, width)
+
+
+def measured(page: Path, width: int) -> dict:
+    """What a page's own script put in its title, at one width."""
+    with tempfile.TemporaryDirectory() as tmp:
         wrapper = Path(tmp) / "wrapper.html"
-        wrapper.write_text(WRAPPER % (instrumented.name, width), encoding="utf-8")
+        wrapper.write_text(WRAPPER % (page.as_uri(), width), encoding="utf-8")
 
         out = subprocess.run(
             [CHROME, "--headless", "--disable-gpu", "--dump-dom",
@@ -157,6 +165,42 @@ def test_the_page_has_no_layout_faults(shots: Path, page: str, width_name: str) 
     found = faults(report)
     assert not found, f"{page} at {width_name} ({WIDTHS[width_name]}px):\n  " + \
         "\n  ".join(found)
+
+
+@pytest.mark.parametrize("width", [1100, WIDTHS["desktop"]])
+def test_six_tiles_hold_a_six_figure_sum(shots: Path, tmp_path: Path, width: int) -> None:
+    """Cash is a sixth tile, and six in one row are too narrow for a portfolio of any
+    size: at 1100px the sample's own four figures ran past their edges."""
+    html = (shots / "16g-dashboard-cash.html").read_text(encoding="utf-8")
+    html, figures = re.subn(r'(<span class="big">.*?<span class="m">)[^<]*', r"\g<1>$123,456.78", html)
+    assert figures == 6
+    page = tmp_path / "six.html"
+    page.write_text(html, encoding="utf-8")
+    assert faults(probe(page, width)) == []
+
+
+@pytest.mark.parametrize("width", sorted(WIDTHS.values()))
+def test_an_account_and_its_tick_are_seen_without_scrolling(
+        shots: Path, tmp_path: Path, width: int) -> None:
+    """The table may scroll inside its box; what a tick is for may not be out of sight."""
+    script = """<script>document.addEventListener("DOMContentLoaded", function () {
+      var box = document.querySelector("table.accounts").parentElement.getBoundingClientRect();
+      var out = [];
+      document.querySelectorAll("table.accounts tbody tr").forEach(function (row) {
+        [row.querySelector("input[type=checkbox]"), row.querySelector("th")].forEach(function (el) {
+          var r = el.getBoundingClientRect();
+          if (r.width === 0 || r.left < box.left || r.right > box.right) { out.push(el.tagName); }
+        });
+        out.push(getComputedStyle(row.querySelector("th")).textTransform);
+      });
+      document.title = "VC" + JSON.stringify({ seen: out });
+    });</script></body>"""
+    page = tmp_path / "accounts.html"
+    page.write_text((shots / "24b-linked-apps-connected.html").read_text(encoding="utf-8")
+                    .replace("</body>", script), encoding="utf-8")
+    seen = measured(page, width)["seen"]
+    assert len(seen) >= 3
+    assert set(seen) == {"none"}, "a tick or a name out of sight, or a name in capitals"
 
 
 def test_every_rendered_page_is_listed(shots: Path) -> None:

@@ -13,8 +13,10 @@ import gc
 import time
 
 import httpx
+import pytest
 
 from app import ocr, pagemap, statements
+from appcore import sibling
 from test_routes import make_login, session_csrf
 
 HTML = {"accept": "text/html"}
@@ -114,6 +116,24 @@ def test_a_chart_preview_is_worked_out_in_a_thread(client, session_factory, app_
 
     assert took >= SLOW
     assert health_took < 0.6, "the health check waited for the chart"
+
+
+@pytest.mark.parametrize("path, asks, answer", [
+    ("connect", "budget", sibling.LinkError("down")), ("sync", "sync", "down")])
+def test_sundries_is_waited_for_in_a_thread(client, session_factory, app_module, monkeypatch,
+                                            path, asks, answer):
+    """Another server, which can take ten seconds to say nothing at all."""
+    monkeypatch.setattr(app_module.cash, asks, _slowly(answer))
+    make_login(client, session_factory)
+    data = {"_csrf": session_csrf(session_factory), "api_key": "snd_key"}
+
+    async def ask(http):
+        await http.post(f"/admin/apps/sundries/{path}", headers=HTML, data=data)
+
+    took, health_took = health_during(app_module.app, ask, cookies=client.cookies)
+
+    assert took >= SLOW
+    assert health_took < 0.6, "the health check waited for Sundries"
 
 
 def test_a_back_channel_logout_is_verified_in_a_thread(client, app_module, monkeypatch):

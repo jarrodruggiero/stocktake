@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Linked apps — Stocktake{% endblock %}
+{% block content %}
+
+<h1>Admin <small>{{ auth.active.name if auth.active else '' }}</small></h1>
+{% with tab = "apps" %}{% include "_admintabs.html" %}{% endwith %}
+
+{% if error %}<p role="alert" class="panel error">{{ error }}</p>{% endif %}
+
+{% set blurb = "What is in your accounts, beside what your shares are worth." %}
+{%- set key_tip %}
+  <p class="tipline">In Sundries: Admin → This budget → Create key, read only. Paste
+  it here once. It is kept to fetch with, and never shown again.</p>
+{% endset -%}
+<section class="narrow">
+  <h2>Sundries
+    {% if not link %}<span class="badge badge-off">Not connected</span>
+    {% elif link.problem %}<span class="badge">Can't fetch</span>
+    {% else %}<span class="badge badge-on">Connected</span>{% endif %}</h2>
+
+  {% if saved %}<p class="panel ok">Fetched from Sundries.</p>{% endif %}
+
+  {% if link %}
+  <div class="panel">
+    {% if link.problem %}<p class="down">{{ link.problem }}</p>{% endif %}
+    <p class="note">Reading <strong>{{ link.remote_name }}</strong>.
+      {% if synced %}Last fetched {{ synced.strftime('%d %b %Y %H:%M') }}
+      {%- if refresh_hours %}, and every {{ refresh_hours | plural('hour') }}{% endif %}.
+      {%- else %}Nothing fetched yet.{% endif %}</p>
+    {% if auth.can_write %}
+    <div class="commitbar">
+      <form method="post" action="/admin/apps/sundries/sync">
+        <input type="hidden" name="_csrf" value="{{ auth.session.csrf_token }}">
+        <button type="submit" class="secondary">Fetch now</button>
+      </form>
+      {% if auth.is_owner %}
+      <form method="post" action="/admin/apps/sundries/disconnect"
+            data-confirm="Disconnect Sundries? Its accounts leave the dashboard.">
+        <input type="hidden" name="_csrf" value="{{ auth.session.csrf_token }}">
+        <button type="submit" class="danger">Disconnect</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  {% elif not address %}
+  <div class="panel">
+    <p class="note">{{ blurb }}</p>
+    {% if auth.is_admin %}<a class="button" href="/admin/settings#f-links.sundries">Set its address</a>
+    {% else %}<p class="note">An administrator sets its address first.</p>{% endif %}
+  </div>
+
+  {% elif auth.is_owner %}
+  <form class="panel" method="post" action="/admin/apps/sundries/connect" autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{ auth.session.csrf_token }}">
+    <p class="note">{{ blurb }} Everyone in this portfolio sees it.</p>
+    <label>Sundries API key
+      {%- with body = key_tip, label = "Where to get a key" %}{% include "_tip.html" %}{% endwith %}
+      <input type="password" name="api_key" required autocomplete="off" spellcheck="false">
+    </label>
+    <div class="commitbar"><button type="submit" class="primary">Connect</button></div>
+  </form>
+
+  {% else %}
+  <p class="panel note">{{ blurb }} A {{ role_labels.owner }} can connect it.</p>
+  {% endif %}
+</section>
+
+{% if link and accounts %}
+{%- set count_tip %}
+  <p class="tipline">Ticked accounts are added up as Cash on the dashboard. Cash is in no
+  total and no return, where a deposit would look like a gain.</p>
+{% endset -%}
+<section>
+  <h2>Accounts
+    {% with body = count_tip, label = "What counts as cash" %}{% include "_tip.html" %}{% endwith %}</h2>
+  {# Only the owner says what counts, so only the owner has a form here. #}
+  {% if auth.is_owner %}
+  <form method="post" action="/admin/apps/sundries/counted">
+    <input type="hidden" name="_csrf" value="{{ auth.session.csrf_token }}">
+  {% endif %}
+    <div class="tablewrap">
+    <table class="accounts">
+      <thead><tr><th>Cash</th><th>Account</th><th>Kind</th>
+                 <th class="num">Balance ({{ reporting_ccy }})</th><th>As at</th></tr></thead>
+      <tbody>
+        {% for one in accounts %}
+        <tr>
+          <td>{% if auth.is_owner %}<input type="checkbox" name="account" value="{{ one.id }}"
+                aria-label="Count {{ one.name }}" {% if one.counted %}checked{% endif %}>
+              {%- else %}{{ 'Counted' if one.counted else '—' }}{% endif %}</td>
+          <th scope="row">{{ one.name }}</th>
+          <td>{{ kinds[one.kind] }}</td>
+          <td class="num">{{ one.balance | money }}</td>
+          <td>{{ one.as_at.strftime('%d %b %Y') if one.as_at else '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  {% if auth.is_owner %}
+    <div class="commitbar"><button type="submit" class="primary">Save</button></div>
+  </form>
+  {% endif %}
+</section>
+{% elif link and synced %}
+<p class="note">No accounts there to count.</p>
+{% endif %}
+
+{% endblock %}

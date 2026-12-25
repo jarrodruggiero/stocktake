@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import inspect
 import os
+import re
 import stat
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -631,6 +633,37 @@ def _waits(monkeypatch, job, during_first_wait) -> list[float]:
     return waits
 
 
+def _jobs() -> list[str]:
+    """Every loop main starts, read from it so that a new one is held to this too."""
+    from app import main as main_mod
+
+    return sorted(name for name, one in vars(main_mod).items()
+                  if name.endswith("_loop") and inspect.iscoroutinefunction(one))
+
+
+@pytest.mark.parametrize("job", _jobs())
+def test_every_background_job_waits_for_a_database(job, monkeypatch):
+    """A new install has none until the wizard has run, and a job that went ahead
+    filled the first page of its log with tracebacks."""
+    from app import main as main_mod
+
+    async def not_yet(what):
+        raise _Stop
+
+    def went_ahead(*args):
+        raise AssertionError(f"{job} went to work with no database")
+
+    monkeypatch.setattr(main_mod, "_await_database", not_yet)
+    monkeypatch.setattr(main_mod, "asyncio", SimpleNamespace(
+        sleep=went_ahead, get_running_loop=lambda: SimpleNamespace(run_in_executor=went_ahead)))
+    with pytest.raises(_Stop):
+        asyncio.run(getattr(main_mod, job)())
+
+
+def test_the_background_jobs_are_found():
+    assert {"_feed_loop", "_quote_loop", "_maintenance_loop", "_links_loop"} <= set(_jobs())
+
+
 @pytest.mark.parametrize("job, schedule", [("_feed_loop", "price_feed"),
                                            ("_maintenance_loop", "maintenance")])
 def test_a_feed_timezone_saved_from_the_page_moves_the_next_run(job, schedule, live_settings,
@@ -662,6 +695,68 @@ def test_live_quotes_wait_the_interval_saved_from_the_page(live_settings, monkey
     assert waits == [15 * 60, 5 * 60]
 
 
+@pytest.mark.parametrize("before, after, fetched", [(6, 2, 2), (0, 2, 1), (2, 0, 1)])
+def test_the_linked_apps_are_asked_as_often_as_the_page_says(live_settings, monkeypatch, before,
+                                                             after, fetched):
+    """Without a restart. Off is still looked at every hour, or switching it back
+    on would need one."""
+    from app import main as main_mod
+
+    live, _ = live_settings
+    live.links.refresh_hours = before
+    asked = []
+    monkeypatch.setattr(main_mod.cash, "sync_all", lambda *args: asked.append(args))
+
+    waits = _waits(monkeypatch, "_links_loop", lambda: configfile.apply_live(
+        live, {"links.refresh_hours": after}))
+
+    assert waits == [3600 * (before or 1), 3600 * (after or 1)]
+    assert asked == [(main_mod.SessionLocal, live)] * fetched
+
+
+def test_a_fetch_that_breaks_does_not_end_the_fetching(live_settings, monkeypatch, caplog):
+    from app import main as main_mod
+
+    def broken(*args):
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(main_mod.cash, "sync_all", broken)
+
+    assert len(_waits(monkeypatch, "_links_loop", lambda: None)) == 2
+    assert caplog.text.count("fetching from the linked apps failed") == 2
+
+
+@pytest.mark.parametrize("typed, kept", [
+    ("http://sundries:8000/", "http://sundries:8000"),
+    (" https://example.test/money ", "https://example.test/money"),
+    ("http://[2001:db8::1]:8001", "http://[2001:db8::1]:8001"),
+    ("", None),
+])
+def test_another_apps_address_is_kept_as_it_will_be_used(typed, kept):
+    assert configfile.coerce(configfile.BY_NAME["links.sundries"], typed) == kept
+
+
+@pytest.mark.parametrize("typed", [
+    "sundries", "sundries:8000", "ftp://192.0.2.10", "http://", "http://192.0.2.10:port",
+    "http://192.0.2.10:99999", "http://[2001:db8::1", "http://sam:secret@192.0.2.10",
+    "http://sam@192.0.2.10", "http://:secret@192.0.2.10", "http://192.0.2.10/?key=secret",
+    "http://192.0.2.10?", "http://192.0.2.10#top",
+])
+def test_an_address_that_could_not_work_or_would_show_a_password_is_refused(typed):
+    """Everybody who can open the settings page reads it there."""
+    with pytest.raises(ValueError, match="^Sundries address must be a web address") as refused:
+        configfile.coerce(configfile.BY_NAME["links.sundries"], typed)
+    assert "secret" not in str(refused.value)
+
+
+def test_another_apps_address_is_asked_for_as_an_address(client, session_factory, live_settings):
+    from test_routes import make_login
+
+    make_login(client, session_factory, admin=True)
+    page = client.get("/admin/settings", headers=HTML).text
+    assert re.search(r'id="f-links\.sundries" name="links\.sundries"\s+type="url"', page)
+
+
 def test_what_startup_reads_is_said_to_wait_for_a_restart(live_settings, monkeypatch):
     """Which background jobs run is decided once, as the app starts. A
     setting read there and applied live would let the page switch a job on
@@ -691,7 +786,7 @@ def test_what_startup_reads_is_said_to_wait_for_a_restart(live_settings, monkeyp
             pass
 
     monkeypatch.setattr(main_mod, "settings", Reads(live))
-    for job in ("_feed_loop", "_quote_loop", "_maintenance_loop"):
+    for job in ("_feed_loop", "_quote_loop", "_maintenance_loop", "_links_loop"):
         monkeypatch.setattr(main_mod, job, idle)
     asyncio.run(start_and_stop())
 

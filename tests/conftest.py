@@ -255,10 +255,11 @@ def _no_network(monkeypatch):
     would have failed on a plane, in CI without egress, and differently every
     day.
 
-    So the shared HTTP helper, and appcore's for an identity provider, fail the
-    test here by default. A test that wants a provider's parsing exercised
-    stubs `providers._get_json` itself with a canned payload, which is both
-    hermetic and far clearer about what shape it is testing against.
+    So the shared HTTP helper, and appcore's for an identity provider and for
+    another app, fail the test here by default. A test that wants a provider's
+    parsing exercised stubs `providers._get_json` itself with a canned payload,
+    which is both hermetic and far clearer about what shape it is testing
+    against.
 
     They FAIL the test rather than raise: the callers catch Exception
     (`providers.fetch` turns any failure into the next provider), so an
@@ -267,17 +268,18 @@ def _no_network(monkeypatch):
     test at all, so every attempt is kept as well, and one left at the end
     fails it there. Yields the list, for the guard's own tests.
     """
-    from appcore import oidc
+    from appcore import oidc, sibling
 
     attempts: list[str] = []
 
     def _blocked(url, *_args, **_kwargs):
-        attempts.append(str(url))
+        attempts.append(str(getattr(url, "full_url", url)))
         pytest.fail(f"a test tried to reach the network: {url}. Stub "
                     "`providers._get_json` with a canned payload instead.", pytrace=False)
 
     monkeypatch.setattr(providers, "_get_json", _blocked)
     monkeypatch.setattr(oidc, "_fetch", _blocked)
+    monkeypatch.setattr(sibling, "_send", _blocked)
     monkeypatch.setattr(pricefeed, "_yf", _UnreachableYahoo())
 
     # The other way out, and a nastier one: adding an instrument kicks a real
@@ -292,6 +294,22 @@ def _no_network(monkeypatch):
     yield attempts
     if attempts:
         pytest.fail(f"a test tried to reach the network: {attempts}", pytrace=False)
+
+
+@pytest.fixture
+def sundries(app_module, monkeypatch):
+    """Sundries, as far as Stocktake can tell: an address, and one budget with
+    one account. `OtherApps` says how to change an answer, and what was asked."""
+    from appcore.testing import OtherApps
+
+    monkeypatch.setattr(app_module.settings.links, "sundries", "http://sundries.example.test:8001")
+    others = OtherApps().install(monkeypatch)
+    others.answers.update({
+        "sundries/budgets": {"budgets": [{"id": 7, "name": "Household"}]},
+        "sundries/accounts": {"accounts": [
+            {"id": 1, "name": "Rainy day", "kind": "savings", "balance": "5400.00",
+             "as_at": "2026-07-30"}]}})
+    return others
 
 
 @pytest.fixture

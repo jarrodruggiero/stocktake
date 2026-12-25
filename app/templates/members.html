@@ -3,11 +3,7 @@
 {% block content %}
 
 <h1>Admin <small>{{ auth.active.name if auth.active else '' }}</small></h1>
-<div class="subnav">
-  <a href="/admin" class="on">This portfolio</a>
-  {% if auth.is_admin %}<a href="/admin/accounts">Accounts</a>
-  <a href="/admin/settings">Settings</a>{% endif %}
-</div>
+{% with tab = "portfolio" %}{% include "_admintabs.html" %}{% endwith %}
 
 <p class="note">Everyone here shares this portfolio — a trade one person records shows up for
 all of them.</p>

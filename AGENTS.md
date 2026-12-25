@@ -48,7 +48,8 @@ does.
   converted at 1:1. A missing rate excludes the holding and says so.
 - **Only ticker symbols may leave the machine**, and the request for the ABS's
   public CPI series, which carries nothing at all. No quantities, no holdings,
-  no telemetry. This is the app's headline promise.
+  no telemetry. This is the app's headline promise. An owner's own Sundries, once
+  they connect it, is asked for its balances and told nothing (`app/cash.py`).
 - **The test suite must not touch the network.** `conftest._no_network` blocks
   it; stub `providers._get_json` with a canned payload.
 

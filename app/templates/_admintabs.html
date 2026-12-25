@@ -1,0 +1,8 @@
+{# The admin pages' tabs: what this portfolio is, then what the install is.
+   `tab` is the one that is open. #}
+<div class="subnav">
+  <a href="/admin"{% if tab == 'portfolio' %} class="on"{% endif %}>This portfolio</a>
+  <a href="/admin/apps"{% if tab == 'apps' %} class="on"{% endif %}>Linked apps</a>
+  {% if auth.is_admin %}<a href="/admin/accounts"{% if tab == 'accounts' %} class="on"{% endif %}>Accounts</a>
+  <a href="/admin/settings"{% if tab == 'settings' %} class="on"{% endif %}>Settings</a>{% endif %}
+</div>

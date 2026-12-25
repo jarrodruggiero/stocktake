@@ -22,13 +22,13 @@ from test_hostile_input import HTML, WHEN, _all_routes, _method, _signed_in
 from test_viewers_change_nothing import WRITES
 
 import factories as fac
-from app import fyreport
+from app import cash, fyreport
 from app.clock import today
-from app.models import PortfolioMember, User
+from app.models import CashAccount, PortfolioMember, User
 
 # The pages a viewer reads. Charts are each person's own, so theirs to change.
 READS = ("/", "/?fy={fy}", "/holding/ACME", "/holdings", "/imports-exports", "/schedule",
-         "/admin")
+         "/admin", "/admin/apps")
 GATES = ("_require_write", "_require_admin", "_require_owner")
 
 
@@ -74,13 +74,16 @@ def _refused_offers(page: str) -> list[str]:
 
 
 def _furnished(client, session_factory, role: str):
-    """Signed in, with a holding, a distribution and a plan, as `role`."""
+    """Signed in, with a holding, a distribution, a plan and cash, as `role`."""
     world = _signed_in(client, session_factory)
     with world.bound() as s:
         acme = s.get(fac.Instrument, world.instrument_id)
         fac.add_dividend(s, acme, WHEN, "4.00")
         pref = fac.hold(s, acme)
         pref.drp, pref.note = True, "Held for the income"
+        cash.connect(s, "snd_key", (7, "Household"), world.user_id)
+        s.add(CashAccount(remote_id=1, name="Rainy day", kind="savings", counted=True,
+                          balance=5400, as_at=today()))
         s.commit()
     client.post("/schedule/save", headers=HTML, follow_redirects=False, data={
         "name": "Regular buys", "interval_days": "28", "amount": "500",
@@ -113,8 +116,8 @@ def test_the_same_pages_offer_a_member_their_writes(client, session_factory):
 
     offered = {page: _refused_offers(_read(client, page)) for page in READS}
 
-    assert all(offered[page] for page in ("/", "/holding/ACME", "/holdings",
-                                          "/imports-exports", "/schedule")), offered
+    assert all(offered[page] for page in ("/", "/holding/ACME", "/holdings", "/imports-exports",
+                                          "/schedule", "/admin/apps")), offered
 
 
 def test_a_viewer_still_reads_a_holdings_settings(client, session_factory):

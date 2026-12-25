@@ -57,6 +57,8 @@ import pyotp  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import lifecycle, main  # noqa: E402
+from appcore import sibling  # noqa: E402
+from appcore.testing import OtherApps  # noqa: E402
 
 # Never actually SIGTERM the interpreter running this, and pretend to be a
 # container so the restart step is offered — as a plain process the wizard
@@ -317,6 +319,29 @@ def render_all() -> None:
     save("16f-simulate", client.get(f"/simulate?income_tax_rate=30&medicare_levy=2"
                                     f"&units_{instrument_id}=30",
                                     headers=HTML).text)
+
+    # Cash from Sundries: before it is connected, then with its accounts, and the
+    # dashboard with a tile more. Sundries is stood in for, so nothing is asked.
+    others = OtherApps()
+    others.answers = {
+        "sundries/budgets": {"budgets": [{"id": 7, "name": "Household"}]},
+        "sundries/accounts": {"accounts": [
+            {"id": 1, "name": "Rainy day", "kind": "savings", "balance": "5400.00",
+             "as_at": "2026-07-30"},
+            {"id": 2, "name": "Everyday account, joint, for bills and groceries",
+             "kind": "everyday", "balance": "-1310.25", "as_at": "2026-07-12"},
+            {"id": 3, "name": "Coin jar", "kind": "cash", "balance": None, "as_at": None}]}}
+    sibling._send = others
+    main.settings.links.sundries = "http://sundries:8000"
+    save("24-linked-apps", client.get("/admin/apps", headers=HTML).text)
+    client.post("/admin/apps/sundries/connect", headers=HTML, follow_redirects=False,
+                data={"_csrf": token("/admin/apps"), "api_key": "snd_example"})
+    page = client.get("/admin/apps", headers=HTML)
+    counted = re.findall(r'name="account" value="(\d+)"', page.text)
+    client.post("/admin/apps/sundries/counted", headers=HTML, follow_redirects=False,
+                data={"_csrf": token("/admin/apps"), "account": counted})
+    save("24b-linked-apps-connected", client.get("/admin/apps?saved=1", headers=HTML).text)
+    save("16g-dashboard-cash", client.get("/", headers=HTML).text)
 
     # In two portfolios, the profile offers where a sign-in lands. Last, since
     # making a portfolio opens it, and every page after would show it empty.

@@ -161,11 +161,19 @@
 </section>
 {% else %}
 
-<section class="tiles">
+<section class="tiles{% if held %} six{% endif %}">
   {# The cost of the units held and the gain on them: unrealised. The chart
      above is total return, which counts sales and income too (#54). #}
   <div class="tile"><span class="label">Cost base</span><span class="big">{{ totals.cost | cash }}</span></div>
   <div class="tile"><span class="label">Total value</span><span class="big">{{ totals.value | cash }}</span></div>
+  {# In no other figure on this page: see app/cash.py. #}
+  {% if held %}
+  <div class="tile">
+    <span class="label">Cash</span>
+    <span class="big">{{ held.total | cash }}</span>
+    <span class="sub">Sundries, {{ held.as_at.strftime('%d %b %Y') }}{% if held.failing %}, can't fetch{% endif %}</span>
+  </div>
+  {% endif %}
   {# The arrow carries direction alongside the colour, the same way the holdings
      table has. Red and green are one colour to ~8% of men, and to
      any printer — the tiles were the last place that was still true. #}
@@ -184,6 +192,9 @@
 {% if totals.excluded %}
 <p class="note">Totals exclude {{ totals.excluded | join(', ') }} — no price or
 exchange rate stored.</p>
+{% endif %}
+{% if held and held.unknown %}
+<p class="note">Cash leaves out {{ held.unknown | join(', ') }} — no balance in Sundries.</p>
 {% endif %}
 {% if totals.oversold %}
 <p class="note">Totals exclude {{ totals.oversold | join(', ') }} — a sale of more

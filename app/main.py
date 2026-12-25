@@ -51,6 +51,7 @@ from appcore import (
     ensure_utc,
     load_config,
     oidc,
+    sibling,
 )
 from appcore.config import DatabaseSettings
 
@@ -60,6 +61,7 @@ from . import (
     brokerage,
     brokerdesign,
     calendarview,
+    cash,
     chart_templates,
     charts_build,
     clock,
@@ -122,6 +124,7 @@ from .models import (
     Instrument,
     InvestmentPlan,
     InvestmentPlanEntry,
+    Link,
     PlannedPurchase,
     Portfolio,
     PortfolioInvite,
@@ -381,8 +384,8 @@ def refresh_quotes_soon() -> None:
     Called at sign-in: the first thing somebody does is look at what their
     holdings are worth, and the poll below would otherwise leave them on the
     last close for up to a whole interval. Only with the feed on as well as
-    its quotes, because `price_feed.enabled` governs every outbound request
-    (decisions.md #9), and only while a market is open, as the poll asks.
+    its quotes, because `price_feed.enabled` governs every request for market
+    data (decisions.md #9), and only while a market is open, as the poll asks.
     """
     if not (settings.price_feed.enabled and settings.price_feed.quotes_enabled):
         return
@@ -474,6 +477,22 @@ async def _maintenance_loop() -> None:
         await asyncio.sleep((target - now).total_seconds())
 
 
+async def _links_loop() -> None:
+    """Fetch what the other apps hold, every so often. A page never waits on one:
+    it reads what was last saved, and says when that was."""
+    loop = asyncio.get_running_loop()
+    await _await_database("linked apps")
+    while True:
+        hours = settings.links.refresh_hours
+        if hours:
+            try:
+                await loop.run_in_executor(None, cash.sync_all, SessionLocal, settings)
+            except Exception:
+                log.exception("fetching from the linked apps failed")
+        # Off still wakes, so that switching it on is not a restart.
+        await asyncio.sleep(3600 * (hours or 1))
+
+
 @asynccontextmanager
 async def lifespan(_app):
     # One line at startup saying what this pod is actually holding. Without it,
@@ -487,6 +506,7 @@ async def lifespan(_app):
         tasks.append(asyncio.create_task(_quote_loop()))
     if settings.maintenance.enabled:
         tasks.append(asyncio.create_task(_maintenance_loop()))
+    tasks.append(asyncio.create_task(_links_loop()))
     yield
     for task in tasks:
         task.cancel()
@@ -3290,6 +3310,101 @@ async def members_invite_revoke(request: Request, invite_id: RowId):
 
 
 # --------------------------------------------------------------------------- #
+# Linked apps: Sundries, for cash (app/cash.py). What is shared is the
+# portfolio's, so this sits beside its settings. The address is the install's,
+# and is set on the Settings tab.
+# --------------------------------------------------------------------------- #
+
+LINKED_APPS = "/admin/apps"
+
+
+@app.get(LINKED_APPS, response_class=HTMLResponse)
+def linked_apps(request: Request, error: str = "", saved: str = ""):
+    with scoped(request) as (ctx, db):
+        return _linked_apps(request, ctx, db, error=error, saved=bool(saved))
+
+
+def _linked_apps(request: Request, ctx, db: DbSession, *, error: str = "",
+                 saved: bool = False, status_code: int = 200) -> HTMLResponse:
+    link = cash.link(db)
+    synced = link and link.synced_at
+    return _render(request, ctx, "linked.html", {
+        "active_nav": "admin",
+        "address": settings.links.sundries,
+        "link": link,
+        "synced": ensure_utc(synced).astimezone(clock.zone()) if synced else None,
+        "refresh_hours": settings.links.refresh_hours,
+        "accounts": cash.accounts(db),
+        "kinds": cash.KINDS,
+        "error": error,
+        "saved": saved,
+    }, status_code=status_code)
+
+
+def _link_failed(problem: str) -> RedirectResponse:
+    return _redirect(f"{LINKED_APPS}?error=" + quote_plus(problem))
+
+
+async def _fetch_cash(portfolio_id: int) -> RedirectResponse:
+    """Fetch now, then back to the page saying how it went."""
+    problem = await asyncio.to_thread(cash.sync, SessionLocal, settings, portfolio_id)
+    return _link_failed(problem) if problem else _redirect(f"{LINKED_APPS}?saved=1")
+
+
+@app.post(LINKED_APPS + "/sundries/connect")
+async def link_connect(request: Request, api_key: str = Form(...)):
+    """Try the key, and keep it only if Sundries takes it."""
+    api_key = api_key.strip()
+    with scoped(request) as (ctx, db):
+        _require_owner(ctx)
+        await auth.verify_csrf(request, db)
+        if not api_key or len(api_key) > Link.key.type.length:
+            return _linked_apps(request, ctx, db, status_code=400,
+                                error="That doesn't look like an API key.")
+        portfolio_id, user_id = ctx.active_portfolio_id, ctx.user.id
+    try:
+        reads = await asyncio.to_thread(cash.budget, settings, api_key)
+    except Exception as exc:
+        return _link_failed(sibling.explain(cash.SUNDRIES, exc))
+    # The portfolio they are the owner of, by its id. Another tab can have switched
+    # the session, while Sundries answered, to one they may only look at.
+    with tenancy.portfolio_session(SessionLocal, portfolio_id) as db:
+        cash.connect(db, api_key, reads, user_id)
+    log.info("Sundries connected to portfolio %s by user %s", portfolio_id, user_id)
+    return await _fetch_cash(portfolio_id)
+
+
+@app.post(LINKED_APPS + "/sundries/counted")
+async def link_counted(request: Request, account: Annotated[list[RowId], Form()] = []):  # noqa: B006
+    """Which of its accounts are money this portfolio has."""
+    with scoped(request) as (ctx, db):
+        _require_owner(ctx)
+        await auth.verify_csrf(request, db)
+        cash.count(db, account)
+    return _redirect(LINKED_APPS)
+
+
+@app.post(LINKED_APPS + "/sundries/sync")
+async def link_sync(request: Request):
+    with scoped(request) as (ctx, db):
+        _require_write(ctx)
+        await auth.verify_csrf(request, db)
+        portfolio_id = ctx.active_portfolio_id
+    return await _fetch_cash(portfolio_id)
+
+
+@app.post(LINKED_APPS + "/sundries/disconnect")
+async def link_disconnect(request: Request):
+    with scoped(request) as (ctx, db):
+        _require_owner(ctx)
+        await auth.verify_csrf(request, db)
+        cash.disconnect(db)
+        log.info("Sundries disconnected from portfolio %s by user %s",
+                 ctx.active_portfolio_id, ctx.user.id)
+    return _redirect(LINKED_APPS)
+
+
+# --------------------------------------------------------------------------- #
 # Accepting an invitation. Public, because the whole point is somebody who has
 # no account yet — the token in the URL is the only authorisation, and it is
 # checked on every one of these.
@@ -3847,6 +3962,8 @@ def dashboard(request: Request, fy: int | None = None):
             {
                 **common,
                 "totals": queries.totals(open_positions),
+                # Beside the total and in none of it: see app/cash.py.
+                "held": cash.held(db),
                 # Built from the positions being shown, not from the instrument
                 # table — see `_live_exchanges` for the zero-unit BTC row that
                 # kept this lit all night.
@@ -5988,7 +6105,7 @@ def instruments_lookup(request: Request, ticker: str = "", exchange: str = "ASX"
         if not ticker.strip():
             raise HTTPException(400, "ticker is required")
         if not settings.price_feed.enabled:
-            # Nobody asked: the feed governs every outbound request (#9). The
+            # Nobody asked: the feed governs every request for market data (#9). The
             # symbol is a guess made here, and needs nobody.
             return {"symbol": pricefeed.yahoo_symbol_for(ticker, exchange), "name": None,
                     "currency": None, "asset_class": None, "found": False, "off": True}
