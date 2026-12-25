@@ -72,7 +72,7 @@ wheels = [
 [[package]]
 name = "appcore"
 version = "0.1.0"
-source = { git = "https://github.com/jarrodruggiero/appcore?rev=3638b61ef2d2abe345d46156da646d484bf3d1f8#3638b61ef2d2abe345d46156da646d484bf3d1f8" }
+source = { git = "https://github.com/jarrodruggiero/appcore?rev=0609c58ba6ffd32d225b7d8a90b7bfe1b872be4a#0609c58ba6ffd32d225b7d8a90b7bfe1b872be4a" }
 dependencies = [
     { name = "alembic" },
     { name = "fastapi" },
@@ -2098,7 +2098,7 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.13" },
-    { name = "appcore", git = "https://github.com/jarrodruggiero/appcore?rev=3638b61ef2d2abe345d46156da646d484bf3d1f8" },
+    { name = "appcore", git = "https://github.com/jarrodruggiero/appcore?rev=0609c58ba6ffd32d225b7d8a90b7bfe1b872be4a" },
     { name = "argon2-cffi", specifier = ">=23.1" },
     { name = "fastapi", specifier = ">=0.111" },
     { name = "jinja2", specifier = ">=3.1" },
