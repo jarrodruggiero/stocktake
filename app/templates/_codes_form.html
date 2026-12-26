@@ -1,0 +1,15 @@
+{# Asking for a new list of recovery codes. In a dialog from the sign-in table,
+   and inline inside <noscript> — one copy either way. #}
+<form class="panel" method="post" action="/profile/recovery">
+  <input type="hidden" name="_csrf" value="{{ auth.session.csrf_token }}">
+  <p class="note">The codes you saved before stop working.</p>
+  {% if codes_ask_password %}
+  <label>Password
+    <input type="password" name="password" required autocomplete="current-password">
+  </label>
+  {% endif %}
+  <div class="commitbar">
+    <button type="submit" class="primary">Make new codes</button>
+    {% if in_dialog %}<button type="button" class="secondary" data-close-dialog>Cancel</button>{% endif %}
+  </div>
+</form>

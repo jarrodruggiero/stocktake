@@ -36,6 +36,6 @@
   <div class="commitbar">
     <button type="submit">Save dividend</button>
     {% if in_dialog %}<button type="button" class="secondary" data-close-dialog>Cancel</button>
-    {% else %}<a href="{{ return_to or '/imports-exports' }}">Cancel</a>{% endif %}
+    {% else %}<a class="button secondary" href="{{ return_to or '/imports-exports' }}">Cancel</a>{% endif %}
   </div>
 </form>

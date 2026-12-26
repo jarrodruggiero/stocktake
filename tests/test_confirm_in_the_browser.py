@@ -100,6 +100,9 @@ def test_a_name_in_a_question_is_only_ever_text(client, session_factory, tmp_pat
 ])
 def test_a_restart_asks_first(client, session_factory, tmp_path, monkeypatch, app_module,
                               selector, question):
+    # As a plain process, whatever the tests are running in.
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    monkeypatch.setattr("app.lifecycle._in_container", lambda: False)
     make_login(client, session_factory)
     page = client.get("/admin/settings", headers=HTML).text
 

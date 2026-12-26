@@ -212,6 +212,17 @@ NO_DATABASE_PATHS = {"/healthz", "/readyz", "/setup", "/metrics"}
 NO_DATABASE_PREFIXES = ("/static/", "/setup/")
 
 
+def _db_answers() -> bool:
+    """Whether the database answers now. One that was there when the app started
+    can have gone away since, and only asking it says so."""
+    try:
+        with SessionLocal() as s:
+            s.execute(text("SELECT 1"))
+        return True
+    except Exception:
+        return False
+
+
 def _db_ready() -> bool:
     """Readiness, which is not the same question as "is there a database".
 
@@ -220,14 +231,7 @@ def _db_ready() -> bool:
     more. Reporting not-ready would be a deadlock — Kubernetes would keep
     traffic away from the page that fixes it.
     """
-    if not database.is_ready():
-        return True
-    try:
-        with SessionLocal() as s:
-            s.execute(text("SELECT 1"))
-        return True
-    except Exception:
-        return False
+    return not database.is_ready() or _db_answers()
 
 
 # --------------------------------------------------------------------------- #
@@ -639,6 +643,14 @@ def anon():
         db.close()
 
 
+def _signed_in(request: Request, db: DbSession):
+    """Whoever is signed in, who may be in no portfolio. `scoped` is for the rest."""
+    ctx = auth.load_auth(request, db)
+    if ctx is None:
+        raise HTTPException(401, "session expired — reload and log in")
+    return ctx
+
+
 def _users_exist(db: DbSession) -> bool:
     return (db.scalar(select(func.count()).select_from(User)) or 0) > 0
 
@@ -841,14 +853,24 @@ async def _refused(request: Request, exc: StarletteHTTPException):
                        exc.headers)
 
 
+@app.exception_handler(auth.NoPortfolio)
+async def _nowhere(request: Request, exc: auth.NoPortfolio):
+    """A way out of belonging to nothing, rather than a refusal on every page."""
+    if not _wants_page(request):
+        return await http_exception_handler(request, exc)
+    return templates.TemplateResponse(request, "nowhere.html",
+                                      {"auth": None, "csrf": exc.csrf}, status_code=403)
+
+
 @app.exception_handler(Exception)
 async def _fault(request: Request, exc: Exception):
     """A fault, as a page in a browser, saying nothing of the code. The
-    server still logs the traceback: Starlette raises it again after this."""
+    server still logs the traceback: Starlette raises it again after this. It
+    answers from outside the middleware below, so it adds the headers itself."""
     if _wants_page(request):
         return _error_page(request, 500, "This could not be finished. The application's "
-                                         "log has the details.")
-    return PlainTextResponse("Internal Server Error", status_code=500)
+                                         "log has the details.", SECURITY_HEADERS)
+    return PlainTextResponse("Internal Server Error", status_code=500, headers=SECURITY_HEADERS)
 
 
 @app.exception_handler(RequestValidationError)
@@ -877,24 +899,17 @@ def _finite(value):
     return value
 
 
-@app.middleware("http")
-async def security_headers(request: Request, call_next):
-    """Headers every response carries.
-
-    Nothing loads from a CDN, so every CSP source is `'self'`.
-
-    **`'unsafe-inline'` is present and is the weak part** — the templates still
-    carry inline blocks and handlers, so the real XSS defence is the escaping,
-    not this: decisions.md #97.
-    """
-    response = await call_next(request)
-    response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("X-Frame-Options", "DENY")
-    response.headers.setdefault("Referrer-Policy", "same-origin")
-    response.headers.setdefault(
-        "Content-Security-Policy",
+# On every response. Nothing loads from a CDN, so every CSP source is `'self'`.
+#
+# **`'unsafe-inline'` is present and is the weak part** — the templates still
+# carry inline blocks and handlers, so the real XSS defence is the escaping, not
+# this: decisions.md #97.
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Content-Security-Policy":
         "default-src 'self'; "
-        # See the note above: inline handlers remain in the templates.
         "script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data:; "
@@ -903,7 +918,14 @@ async def security_headers(request: Request, call_next):
         "form-action 'self'; "
         "base-uri 'self'; "
         "frame-ancestors 'none'",
-    )
+}
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
     return response
 
 
@@ -1985,11 +2007,11 @@ def prometheus_metrics():
     """
     if not settings.metrics.enabled:
         raise HTTPException(status_code=404)
-    if not database.is_ready():
-        # No database yet (the wizard has not been finished). Still a valid
-        # scrape — `stocktake_database_ready 0` is the useful answer, and a
-        # 500 here would show up as a scrape failure rather than as the state
-        # it actually is.
+    if not (database.is_ready() and _db_answers()):
+        # No database yet (the wizard has not been finished), or one that has
+        # gone away. Still a valid scrape — `stocktake_database_ready 0` is the
+        # useful answer, and a 500 here would show up as a scrape failure rather
+        # than as the state it actually is.
         return PlainTextResponse(metrics.render(None), media_type=metrics.CONTENT_TYPE)
     with anon() as db:
         return PlainTextResponse(metrics.render(db), media_type=metrics.CONTENT_TYPE)
@@ -2104,10 +2126,11 @@ def _account_context(request: Request, ctx, db: DbSession, *, saved: str = "",
         **_twofactor_context(db, ctx.user),
         **_passkey_context(request, db, ctx.user),
         "identities": [
-            {"id": row.id, "issuer": row.issuer,
-             "created": ensure_utc(row.created_at)}
+            {"id": row.id, "issuer": row.issuer, "created": clock.local(row.created_at)}
             for row in federation.identities_for(db, ctx.user)
         ],
+        "idle_minutes": settings.auth.session_idle_minutes,
+        "absolute_days": settings.auth.session_absolute_days,
         "oidc_reason": federation.unavailable_reason(settings),
         **_oidc_context(),
         **_sessions_context(db, ctx),
@@ -2122,7 +2145,9 @@ def _keys_context(db: DbSession, ctx) -> dict:
     request it made there failed."""
     keys = db.scalars(select(ApiKey).where(ApiKey.created_by == ctx.user.id)
                       .order_by(ApiKey.id.desc())).all()
-    return {"api_keys": [{"key": k, "reach": auth.key_reach(db, k)} for k in keys],
+    return {"api_keys": [{"key": k, "reach": auth.key_reach(db, k),
+                          "last_used": clock.local(k.last_used_at) if k.last_used_at else None}
+                         for k in keys],
             "write_roles": WRITE_ROLES}
 
 
@@ -2164,8 +2189,8 @@ def _sessions_context(db: DbSession, ctx) -> dict:
                 "id": row.id,
                 "device": _describe_agent(row.user_agent),
                 "ip": row.ip or "—",
-                "last_seen": ensure_utc(row.last_seen_at),
-                "started": ensure_utc(row.created_at),
+                "last_seen": clock.local(row.last_seen_at),
+                "started": clock.local(row.created_at),
                 # Compared on the hash, never on anything from the request —
                 # the cookie itself never needs to be looked at here.
                 "current": row.token_hash == ctx.session.token_hash,
@@ -2222,13 +2247,17 @@ def _enrolment(db: DbSession, user: User) -> dict:
                 twofactor.provisioning_uri(secret, user.email, branding.NAME))}
 
 
+def _asks_for_password(user: User) -> bool:
+    """Whether new recovery codes need the password. Not the first list, which the
+    banner offers, nor for somebody who has no password to give."""
+    return bool(user.recovery_codes_seen_at and user.password_hash)
+
+
 def _twofactor_context(db: DbSession, user: User) -> dict:
     return {
         "totp_enabled": twofactor.is_enabled(user),
-        "recovery_left": (
-            twofactor.remaining_recovery_codes(db, user)
-            if twofactor.is_enabled(user) else 0
-        ),
+        "recovery_left": twofactor.remaining_recovery_codes(db, user),
+        "codes_ask_password": _asks_for_password(user),
         # The dialog on the profile page needs it up front; None once it is on,
         # which is what hides the "Set up" dialog entirely.
         "enrol": None if twofactor.is_enabled(user) else _enrolment(db, user),
@@ -2273,9 +2302,7 @@ async def twofactor_enable(request: Request, code: str = Form(...)):
             request,
             ctx,
             "account.html",
-            {"saved": "", "error": None, "active_nav": "",
-             **_twofactor_context(db, ctx.user),
-             "new_codes": codes},
+            {**_account_context(request, ctx, db), "new_codes": codes},
         )
 
 
@@ -2288,12 +2315,10 @@ async def twofactor_enable(request: Request, code: str = Form(...)):
 def _passkey_context(request: Request, db: DbSession, user: User) -> dict:
     secure = auth.is_secure_request(request, settings)
     return {
-        # Dates normalised here rather than in the template: SQLite hands back
-        # naive datetimes, and a template cannot tell that from UTC.
         "passkeys": [
             {"id": row.id, "name": row.name or "Passkey",
-             "created": ensure_utc(row.created_at),
-             "last_used": ensure_utc(row.last_used_at) if row.last_used_at else None}
+             "created": clock.local(row.created_at),
+             "last_used": clock.local(row.last_used_at) if row.last_used_at else None}
             for row in passkeys.for_user(db, user)
         ],
         "passkeys_usable": passkeys.configured(settings) and secure,
@@ -2581,7 +2606,7 @@ async def account_recovery_later(request: Request):
 
 
 @app.post("/profile/recovery")
-async def account_recovery_codes(request: Request):
+async def account_recovery_codes(request: Request, password: str = Form("")):
     """Issue a fresh set of recovery codes and show them once.
 
     Always a REGENERATION, never a re-display. They are stored hashed, so the
@@ -2592,9 +2617,15 @@ async def account_recovery_codes(request: Request):
     A POST rather than a GET because it changes state, and because a link that
     silently invalidated somebody's printed codes on hover-preview would be a
     poor thing to have built.
+
+    A code stands in for the password, so a list after the first asks for it: a
+    browser somebody left open must not become the account.
     """
     with scoped(request) as (ctx, db):
         await auth.verify_csrf(request, db)
+        if _asks_for_password(ctx.user) and not await asyncio.to_thread(
+                auth.verify_password, ctx.user.password_hash, password):
+            return _redirect("/profile?error=password")
         codes = twofactor.generate_recovery_codes(db, ctx.user)
         ctx.user.recovery_codes_seen_at = dt.datetime.now(dt.timezone.utc)
         db.flush()
@@ -2670,10 +2701,8 @@ async def account_password(
         else:
             error = auth.password_problem(password)
         if error:
-            return _render(
-                request, ctx, "account.html",
-                {"saved": "", "error": error, "active_nav": ""},
-            )
+            return _render(request, ctx, "account.html",
+                           _account_context(request, ctx, db, error=error))
         ctx.user.password_hash = await asyncio.to_thread(auth.hash_password, password)
         ctx.user.must_change_password = False
         db.flush()
@@ -2979,9 +3008,14 @@ async def settings_save(request: Request):
             if raw is None and option.kind != "bool":
                 continue
             try:
-                values[option.name] = configfile.coerce(option, raw if isinstance(raw, str) else "")
+                value = configfile.coerce(option, raw if isinstance(raw, str) else "")
             except ValueError as exc:
                 problems.append(str(exc))
+            else:
+                # A browser sends the whole page. In the file a default is a comment
+                # and a line is a decision, so only a change is written down.
+                if value != configfile.shown(settings, option):
+                    values[option.name] = value
         if problems:
             return _render(request, ctx, "settings.html",
                            _settings_context(error=" ".join(problems)))
@@ -3179,7 +3213,9 @@ async def portfolio_settings(
 
 @app.post("/portfolio/new")
 async def portfolio_new(request: Request, name: str = Form(...)):
-    with scoped(request) as (ctx, db):
+    # Not `scoped`: this is the way out for somebody who is in no portfolio.
+    with anon() as db:
+        ctx = _signed_in(request, db)
         await auth.verify_csrf(request, db)
         label = name.strip()[:80]
         if not label:
@@ -3242,7 +3278,7 @@ def _members(request: Request, ctx, db: DbSession, *, error: str = "",
             "role_blurbs": ROLE_BLURBS,
             "invitations": [
                 {"id": i.id, "role": i.role, "state": invites.state(i),
-                 "created": ensure_utc(i.created_at)}
+                 "created": clock.local(i.created_at)}
                 for i in invites.outstanding(db, ctx.active_portfolio_id)
             ],
             # Shown once, straight after issuing: it is a credential, and
@@ -3332,7 +3368,7 @@ def _linked_apps(request: Request, ctx, db: DbSession, *, error: str = "",
         "active_nav": "admin",
         "address": settings.links.sundries,
         "link": link,
-        "synced": ensure_utc(synced).astimezone(clock.zone()) if synced else None,
+        "synced": clock.local(synced) if synced else None,
         "refresh_hours": settings.links.refresh_hours,
         "accounts": cash.accounts(db),
         "kinds": cash.KINDS,
@@ -3455,9 +3491,10 @@ def invite_page(request: Request, token: str):
 
 @app.post("/invite/{token}/accept")
 async def invite_accept(request: Request, token: str):
-    """Join with the account already signed in."""
-    with scoped(request) as (ctx, db):
+    """Join with the account already signed in, which may be in no portfolio yet."""
+    with anon() as db:
         await auth.verify_csrf(request, db)
+        ctx = _signed_in(request, db)
         try:
             invite = invites.accept(db, token, ctx.user)
         except invites.InviteError as exc:
@@ -6320,7 +6357,8 @@ async def instrument_pref(
                 reset: dict[tuple[int, str], int] = {}
                 for model, kind in ((Trade, "trade"), (Dividend, "distribution")):
                     for pid in db.scalars(update(model).where(model.instrument_id == inst.id)
-                                          .values(fx_rate=rate).returning(model.portfolio_id)):
+                                          .values(fx_rate=rate).returning(model.portfolio_id),
+                                          execution_options=tenancy.EVERY_PORTFOLIO):
                         reset[(pid, kind)] = reset.get((pid, kind), 0) + 1
                 # Every portfolio's rows, not only this one's (#143): the one
                 # bulk update on a request path to cross portfolios says so.

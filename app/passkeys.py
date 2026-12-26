@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import json
 import logging
+import re
 import secrets
 
 from sqlalchemy import delete, select
@@ -35,6 +37,9 @@ log = logging.getLogger(__name__)
 # How long a browser has to finish a ceremony. The prompt itself times out at
 # 60s; this is the outer bound on the row, not the user's patience.
 CHALLENGE_TTL = dt.timedelta(minutes=5)
+
+# What an authenticator calls a credential, as a browser sends it: base64url.
+_RAW_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def _utcnow() -> dt.datetime:
@@ -270,11 +275,10 @@ def verify_authentication(
     """
     wa = settings.auth.webauthn
     challenge, _ = take_challenge(db, token)
-    import json  # noqa: PLC0415 - only this path needs it
-
     try:
-        raw_id = json.loads(credential)["rawId"]
-    except (ValueError, KeyError, TypeError) as exc:
+        # Nobody has signed in yet, so this can be anything. No match is a TypeError.
+        raw_id = _RAW_ID.fullmatch(json.loads(credential)["rawId"])[0]
+    except (ValueError, KeyError, TypeError, RecursionError) as exc:
         raise PasskeyError("That passkey could not be read.") from exc
 
     row = db.scalar(

@@ -620,7 +620,10 @@ def test_a_hostile_back_value_is_ignored_when_reordering_too(client, session_fac
 # must not move a single figure — decisions.md #56.
 
 def _tiles(page: str) -> list[str]:
-    return re.findall(r'<span class="big">([^<]*)</span>', page)
+    found = [re.sub(r"<[^>]+>", "", one).strip()
+             for one in re.findall(r'<span class="big">(.*?)</div>', page, re.S)]
+    assert any("$" in one for one in found), "a page with no totals on it proves nothing"
+    return found
 
 
 @freeze_time(ref.TODAY)

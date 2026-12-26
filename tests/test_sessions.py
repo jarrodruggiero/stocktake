@@ -473,6 +473,55 @@ def test_the_account_page_lists_this_session(client, session_factory):
     assert "this one" in page
 
 
+def test_every_time_on_the_profile_page_is_on_the_installs_clock(client, session_factory,
+                                                                 app_module, monkeypatch):
+    """Kept in UTC, and shown that way without saying so: nine on Sunday morning in
+    Melbourne read "Sat 23:00"."""
+    from app import auth as auth_mod
+    from app.models import ApiKey, ExternalIdentity, User, WebauthnCredential
+    from test_routes import make_login
+
+    then = dt.datetime(2026, 7, 4, 23, 5, tzinfo=dt.timezone.utc)
+    # Who is linked is only listed where there is a provider to link to.
+    monkeypatch.setattr(app_module.federation, "configured", lambda settings: True)
+    make_login(client, session_factory)
+    with session_factory() as s:
+        user = s.scalars(select(User)).one()
+        auth_mod.create_session(s, user, PortfolioSettings(), active_portfolio_id=1)
+        elsewhere = s.scalars(select(UserSession).order_by(UserSession.id.desc())).first()
+        elsewhere.created_at = elsewhere.last_seen_at = then
+        s.add_all([
+            ApiKey(name="Dashboard", key_hash="k", prefix="st_abc", created_by=user.id,
+                   last_used_at=then),
+            ExternalIdentity(user_id=user.id, issuer="https://id.example.test", subject="sam",
+                             created_at=then),
+            WebauthnCredential(user_id=user.id, credential_id="key", public_key="key",
+                               rp_id="stocktake.example.test", name="Laptop", sign_count=0,
+                               created_at=then, last_used_at=then),
+        ])
+        s.commit()
+
+    page = client.get("/profile", headers=HTML).text
+
+    assert "since 05 Jul" in page and "<td>05 Jul 09:05</td>" in page    # the session
+    assert "05 Jul 2026 09:05" in page                                   # the key
+    assert page.count("<td>05 Jul 2026</td>") == 3       # the identity, and the passkey twice
+    assert "04 Jul" not in page
+
+
+def test_the_page_says_how_long_a_session_really_lasts(client, session_factory, app_module,
+                                                      monkeypatch):
+    from test_routes import make_login
+
+    monkeypatch.setattr(app_module.settings.auth, "session_idle_minutes", 45)
+    monkeypatch.setattr(app_module.settings.auth, "session_absolute_days", 1)
+    make_login(client, session_factory)
+
+    page = re.sub(r"\s+", " ", client.get("/profile", headers=HTML).text)
+
+    assert "Sessions end after 45 minutes idle, and after 1 day regardless." in page
+
+
 def test_a_second_session_shows_up_and_can_be_revoked(client, session_factory):
     from app.models import User
     from test_routes import make_login, session_csrf

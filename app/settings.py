@@ -8,6 +8,7 @@ import logging
 from pydantic import BaseModel, ValidationError, field_validator, model_validator
 
 from appcore.config import BaseAppSettings
+from appcore.shell.settings import Block
 
 log = logging.getLogger(__name__)
 
@@ -17,13 +18,13 @@ log = logging.getLogger(__name__)
 DEFAULT_TIMEZONE = "Australia/Melbourne"
 
 
-class RateLimitSettings(BaseModel):
+class RateLimitSettings(Block):
     max_attempts: int = 8       # failures per account, any address, before lockout
     window_minutes: int = 15
     lockout_minutes: int = 15
 
 
-class WebauthnSettings(BaseModel):
+class WebauthnSettings(Block):
     """Passkeys and security keys, read by `app/passkeys.py`.
 
     A credential binds permanently to the `rp_id` it was created under, so
@@ -41,7 +42,7 @@ class WebauthnSettings(BaseModel):
     origins: list[str] = []       # e.g. ["https://portfolio.example.com"]
 
 
-class OidcSettings(BaseModel):
+class OidcSettings(Block):
     """Sign-in delegated to an external identity provider — issue #17.
 
     Off by default and inert when off: nothing here is read, and no request is
@@ -87,7 +88,7 @@ class OidcSettings(BaseModel):
     scopes: list[str] = ["openid", "email", "profile"]
 
 
-class AuthSettings(BaseModel):
+class AuthSettings(Block):
     session_ttl_days: int = 30   # sliding expiry
     # Two independent limits, and the absolute one cannot be extended by the
     # sliding renewal — decisions.md #44.
@@ -109,12 +110,8 @@ class AuthSettings(BaseModel):
     webauthn: WebauthnSettings = WebauthnSettings()
     oidc: OidcSettings = OidcSettings()
 
-    _empty_means_defaults = field_validator("rate_limit", "webauthn", "oidc", mode="before")(
-        lambda v: {} if v is None else v
-    )
 
-
-class MaintenanceSettings(BaseModel):
+class MaintenanceSettings(Block):
     """Daily housekeeping. Its own schedule rather than a passenger on the
     price feed, so the two can be tuned — or turned off — independently."""
 
@@ -129,7 +126,7 @@ class MaintenanceSettings(BaseModel):
     staged_upload_hours: int = 24
 
 
-class MetricsSettings(BaseModel):
+class MetricsSettings(Block):
     """A Prometheus endpoint at /metrics.
 
     **Off by default, and that is the deliberate part.** Every other route in
@@ -145,7 +142,7 @@ class MetricsSettings(BaseModel):
     enabled: bool = False
 
 
-class LinkSettings(BaseModel):
+class LinkSettings(Block):
     """The other apps in the suite, as this server reaches them — `app/cash.py`.
 
     Written down by whoever runs the install, never typed in by a portfolio's
@@ -157,7 +154,7 @@ class LinkSettings(BaseModel):
     refresh_hours: int = 6
 
 
-class PriceFeedSettings(BaseModel):
+class PriceFeedSettings(Block):
     enabled: bool = True
     hour: int = 18
     minute: int = 30
@@ -210,7 +207,7 @@ class BrokerFormat(BaseModel):
         return code
 
 
-class OcrSettings(BaseModel):
+class OcrSettings(Block):
     """Reading statements that arrive as scans.
 
     **On by default, because the alternative is a silent failure**: a scanned
@@ -231,7 +228,7 @@ class OcrSettings(BaseModel):
     enabled: bool = True
 
 
-class ImportSettings(BaseModel):
+class ImportSettings(Block):
     # On, because an import of a broker's own export is normally the FIRST
     # thing an install does, and every ticker in it is unknown at that point.
     # What stops a typo becoming an instrument is the preview's resolve step,
@@ -258,10 +255,6 @@ class ImportSettings(BaseModel):
     # the built-ins.
     brokers: dict[str, BrokerFormat] = {}
     ocr: OcrSettings = OcrSettings()
-
-    _empty_means_defaults = field_validator("brokers", "ocr", mode="before")(
-        lambda v: {} if v is None else v
-    )
 
     def user_dir(self, kind: str):
         """`<templates_dir>/statements` or `.../brokers`, as a Path."""
@@ -291,7 +284,7 @@ class ImportSettings(BaseModel):
         return formats
 
 
-class FeatureSettings(BaseModel):
+class FeatureSettings(Block):
     """Parts of the app an install can switch off.
 
     Every field here must have a matching entry in `app/features.py` — the
@@ -319,15 +312,11 @@ class PortfolioSettings(BaseAppSettings):
     links: LinkSettings = LinkSettings()
     features: FeatureSettings = FeatureSettings()
 
-    # A block whose every line is commented out parses as null, not as an
-    # absent key — which is exactly what happens when someone comments out the
-    # last option under a heading. Treat it as "use the defaults" instead of
-    # refusing to start, because the alternative is a config file that breaks
-    # by being tidied. `database` is the exception, refused by `db.start`.
-    _empty_means_defaults = field_validator(
-        "database", "price_feed", "imports", "auth", "maintenance", "metrics", "links",
-        "features", mode="before",
-    )(lambda v: {} if v is None else v)
+    # As `Block` does for the rest: a heading with every line under it commented
+    # out reads as null, and means "use the defaults". An empty `database:` is
+    # the exception that is refused, by `db.start`.
+    _empty_database_is_reported_later = field_validator("database", mode="before")(
+        lambda v: {} if v is None else v)
 
     @model_validator(mode="after")
     def _feed_follows_the_app_timezone(self) -> PortfolioSettings:

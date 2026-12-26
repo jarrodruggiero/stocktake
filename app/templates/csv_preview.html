@@ -87,7 +87,7 @@
 <form action="/imports-exports/csv/{{ uid }}/commit" method="post" class="commitbar">
   <input type="hidden" name="_csrf" value="{{ auth.session.csrf_token }}">
   <button type="submit">Commit {{ insertable | plural('trade') }}</button>
-  <a href="/imports-exports">Cancel</a>
+  <a class="button secondary" href="/imports-exports">Cancel</a>
 </form>
 {% elif not insertable %}
 <p class="note">Nothing new to commit — every row is already in the database.</p>

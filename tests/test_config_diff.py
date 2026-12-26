@@ -22,7 +22,7 @@ from app import configfile
 def config_file(tmp_path, monkeypatch):
     """A real config.yaml on disk, which is what `load()` reads."""
     path = tmp_path / "config.yaml"
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
     return path
 
 
@@ -83,7 +83,7 @@ def test_an_empty_file_is_asked_for_everything(config_file):
 
 
 def test_a_missing_file_is_asked_for_everything(tmp_path, monkeypatch):
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(tmp_path / "nothing.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(tmp_path / "nothing.yaml"))
 
     assert configfile.not_yet_provided({"timezone": "X"}) == {"timezone": "X"}
 
@@ -98,7 +98,7 @@ def test_an_unreadable_file_asks_for_everything_rather_than_guessing(
     def refuse():
         raise PermissionError("nope")
 
-    monkeypatch.setattr(configfile, "load", refuse)
+    monkeypatch.setattr("appcore.shell.configfile.load", refuse)
 
     assert configfile.not_yet_provided({"timezone": "Australia/Melbourne"}) == {
         "timezone": "Australia/Melbourne"}
@@ -178,10 +178,18 @@ def test_any_text_saved_is_the_text_the_app_reads_back(config_file, option, raw)
     assert read == value
 
 
-@given(option=st.sampled_from(LISTS), items=st.lists(typed, min_size=1, max_size=4))
-def test_any_list_saved_is_the_list_the_app_reads_back(config_file, option, items):
+# A trusted proxy has to be an address. Two of these are numbers in base 60 as well.
+addresses = st.one_of(
+    st.sampled_from(["1:2:3:4:5:6:7:8", "2001:0:0:0:0:0:0:1", "10.0.0.0/8", "::1"]),
+    st.ip_addresses().map(str), st.ip_addresses().map(lambda one: one.exploded))
+
+
+@given(option=st.sampled_from(LISTS), data=st.data())
+def test_any_list_saved_is_the_list_the_app_reads_back(config_file, option, data):
     import yaml as pyyaml
 
+    one = addresses if option.name == "auth.trusted_proxies" else typed
+    items = data.draw(st.lists(one, min_size=1, max_size=4))
     value = configfile.coerce(option, "\n".join(items))
     config_file.write_text("auth:\n  oidc:\n    enabled: true\n", encoding="utf-8")
     configfile.save({option.name: value})

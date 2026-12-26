@@ -155,7 +155,7 @@ def test_the_fy_page_gives_the_minimum_tax_capital_gain(client, session_factory)
     """test_cgt_2027's year: 430 from 1 July 2027 and no losses."""
     page = _fy_page(client, session_factory)
 
-    assert re.search(r'<td>Minimum tax capital gain.*?</td><td class="num">'
+    assert re.search(r'<td class="words">Minimum tax capital gain.*?</td><td class="num">'
                      r'<span class="m">430\.00</span>', page, re.S)
 
 

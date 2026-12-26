@@ -204,6 +204,12 @@
             {% endif %}</td>
       </tr>
       <tr>
+        <th scope="row">Recovery codes</th>
+        <td>{% if recovery_left %}<span class="badge badge-on">{{ recovery_left }} left</span>
+            {% else %}<span class="badge badge-off">None left</span>{% endif %}</td>
+        <td><button type="button" class="secondary" data-dialog="codesdialog">New codes</button></td>
+      </tr>
+      <tr>
         <th scope="row">Passkeys</th>
         <td>{% if passkeys %}<span class="badge badge-on">On</span>
             {% elif passkeys_usable %}<span class="badge badge-off">Off</span>
@@ -232,18 +238,17 @@
 
 <section class="narrow">
   <h2>Where you're signed in</h2>
-  <p class="note">Sessions end after an hour idle, and after 7 days regardless. Lost a device?
-  Sign it out here.</p>
+  <p class="note">Sessions end after {{ idle_minutes | plural('minute') }} idle, and after
+  {{ absolute_days | plural('day') }} regardless. Lost a device? Sign it out here.</p>
   <div class="tablewrap">
   <table>
-    <thead><tr><th>Device</th><th>Address</th><th>Last used</th><th>Started</th><th></th></tr></thead>
+    <thead><tr><th>Device</th><th>Last used</th><th></th></tr></thead>
     <tbody>
       {% for s in sessions %}
       <tr>
-        <td>{{ s.device }}{% if s.current %} <span class="badge">this one</span>{% endif %}</td>
-        <td>{{ s.ip }}</td>
-        <td>{{ s.last_seen.strftime('%a %d %b %H:%M') }}</td>
-        <td>{{ s.started.strftime('%d %b') }}</td>
+        <td class="words">{{ s.device }}{% if s.current %} <span class="badge">this one</span>{% endif %}
+          <span class="sub">{{ s.ip }} · since {{ s.started.strftime('%d %b') }}</span></td>
+        <td>{{ s.last_seen.strftime('%d %b %H:%M') }}</td>
         <td class="rowactions">
           {% if not s.current %}
           <form method="post" action="/profile/sessions/{{ s.id }}/revoke">
@@ -284,18 +289,17 @@
   {% if api_keys %}
   <div class="tablewrap">
   <table>
-    <thead><tr><th>Name</th><th>Key</th><th>Reaches</th><th>Access</th><th>Last used</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Reaches</th><th>Access</th><th>Last used</th><th></th></tr></thead>
     <tbody>
       {% for row in api_keys %}{% set k = row.key %}
       <tr class="{{ '' if k.active else 'muted' }}">
-        <td>{{ k.name }}</td>
-        <td><code>{{ k.prefix }}…</code></td>
+        <td class="words">{{ k.name }} <span class="sub"><code>{{ k.prefix }}…</code></span></td>
         <td>{% for portfolio, role in row.reach %}{{ portfolio.name }}
           {%- if role is none %} <span class="sub">— you no longer have access</span>
           {%- elif k.can_write and role not in write_roles %} <span class="sub">— read only here</span>{% endif %}
           {%- if not loop.last %}<br>{% endif %}{% else %}<span class="sub">none</span>{% endfor %}</td>
         <td>{{ 'read + write' if k.can_write else 'read only' }}</td>
-        <td class="sub">{{ k.last_used_at.strftime('%Y-%m-%d %H:%M') if k.last_used_at else 'never' }}</td>
+        <td class="sub">{{ row.last_used.strftime('%d %b %Y %H:%M') if row.last_used else 'never' }}</td>
         <td class="rowactions">
           {% if k.active %}
           <form method="post" action="/keys/{{ k.id }}/revoke">
@@ -363,11 +367,14 @@ request: ?portfolio=&lt;id&gt;</pre>
   {% with in_dialog = True %}{% include "_password_form.html" %}{% endwith %}
 </dialog>
 
+<dialog id="codesdialog">
+  <h2>New recovery codes</h2>
+  {% with in_dialog = True %}{% include "_codes_form.html" %}{% endwith %}
+</dialog>
+
 {% if totp_enabled %}
 <dialog id="twofactoroffdialog">
   <h2>Turn off two-factor</h2>
-  <p class="note">You have <strong>{{ recovery_left }}</strong> recovery
-  code{{ '' if recovery_left == 1 else 's' }} left.</p>
   {% with in_dialog = True %}{% include "_twofactor_disable.html" %}{% endwith %}
 </dialog>
 {% elif enrol %}
@@ -433,6 +440,10 @@ request: ?portfolio=&lt;id&gt;</pre>
   <section class="narrow">
     <h2>Change password</h2>
     {% include "_password_form.html" %}
+  </section>
+  <section class="narrow">
+    <h2>New recovery codes</h2>
+    {% include "_codes_form.html" %}
   </section>
   <section class="narrow">
     <h2>Two-factor authentication</h2>

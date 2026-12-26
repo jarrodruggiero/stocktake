@@ -38,5 +38,6 @@ rather than the plan.
 
 ## Generating a new list
 
-Any time, from **Account settings**. Generating a new list invalidates the old
-one immediately — so save the new codes before closing the page.
+Any time, from your profile: **New codes**, beside your password. It asks for
+the password, because a code can stand in for it. The old list stops working
+straight away, so save the new one before closing the page.

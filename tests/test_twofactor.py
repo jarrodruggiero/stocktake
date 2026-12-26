@@ -596,6 +596,8 @@ def test_enabling_with_a_real_code_turns_it_on_and_shows_the_codes_once(client, 
                        headers=HTML)
 
     assert "only time these are shown" in resp.text
+    # With the rest of the page around them, which was once left out.
+    assert "Where you're signed in" in resp.text and "this one" in resp.text
     with session_factory() as s:
         user = s.scalars(select(User)).one()
         assert twofactor.is_enabled(user)

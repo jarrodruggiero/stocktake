@@ -7,13 +7,15 @@ stops working for the next person to open it.
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 
 import pytest
+from formdata import as_sent
 from sqlalchemy import select
 
 from app import invites
-from app.models import PortfolioInvite, PortfolioMember, User
+from app.models import PortfolioInvite, PortfolioMember, User, UserSession
 from test_routes import PASSWORD, make_login, pre_auth_csrf, session_csrf
 
 HTML = {"accept": "text/html"}
@@ -239,3 +241,95 @@ def test_the_banner_can_be_put_away_for_this_session_only(client, session_factor
                       "_csrf": pre_auth_csrf(client)})
 
     assert "no saved recovery codes" in client.get("/", headers=HTML).text
+
+
+# --------------------------------------------------------------------------- #
+# Somebody in no portfolio at all
+# --------------------------------------------------------------------------- #
+
+def _leave_everything(session_factory) -> int:
+    """The person signed in now belongs to nothing, as after deleting their only
+    portfolio or being removed from somebody else's."""
+    with session_factory() as db:
+        me = db.scalar(select(UserSession).order_by(UserSession.id.desc())).user_id
+        for one in db.scalars(select(PortfolioMember).where(PortfolioMember.user_id == me)):
+            db.delete(one)
+        db.commit()
+    return me
+
+
+def test_somebody_in_no_portfolio_can_start_one(owner, session_factory):
+    """Every page answered 403, and only an administrator could get them out."""
+    me = _leave_everything(session_factory)
+    page = owner.get("/", headers=HTML)
+    assert page.status_code == 403
+    assert "Start a portfolio" in page.text and "Log out" in page.text
+
+    form = as_sent(page.text, "/portfolio/new")
+    owner.post("/portfolio/new", data={**form, "name": "A new one"}, headers=HTML)
+
+    assert owner.get("/", headers=HTML).status_code == 200
+    with session_factory() as db:
+        [role] = db.scalars(select(PortfolioMember.role).where(PortfolioMember.user_id == me))
+        assert role == "owner"
+
+
+def test_somebody_in_no_portfolio_can_join_one(client, session_factory):
+    """An invitation is the other way out, and accepting one was refused as well."""
+    make_login(client, session_factory)
+    token = _issue(client, session_factory)
+    make_login(client, session_factory, email="kit@example.test", admin=False)
+    kit = _leave_everything(session_factory)
+
+    joined = client.post(f"/invite/{token}/accept", headers=HTML, follow_redirects=False,
+                         data={"_csrf": session_csrf(session_factory)})
+
+    assert joined.status_code == 303
+    assert client.get("/", headers=HTML).status_code == 200
+    with session_factory() as db:
+        assert [m.role for m in db.scalars(select(PortfolioMember).where(
+            PortfolioMember.user_id == kit))] == ["member"]
+
+
+@pytest.mark.parametrize("so_far", ["nothing", "a password, and no code yet"])
+def test_nobody_joins_before_they_have_signed_in(client, session_factory, so_far):
+    """The page gives somebody signed out a token too, so the check on the form lets
+    them by."""
+    make_login(client, session_factory)
+    token = _issue(client, session_factory)
+    make_login(client, session_factory, email="kit@example.test", admin=False)
+    with session_factory() as db:
+        kits = db.scalars(select(UserSession).order_by(UserSession.id.desc())).first()
+        if so_far == "nothing":
+            db.delete(kits)
+        else:
+            kits.awaiting_totp = True
+        db.commit()
+
+    refused = client.post(f"/invite/{token}/accept", headers=HTML, follow_redirects=False,
+                          data={"_csrf": pre_auth_csrf(client)})
+
+    assert refused.status_code == 401 and "log in" in refused.text
+    with session_factory() as db:
+        assert db.scalar(select(PortfolioInvite)).used_at is None
+
+
+def test_a_program_in_no_portfolio_is_told_so_in_json(owner, session_factory):
+    _leave_everything(session_factory)
+
+    answer = owner.get("/", headers={"accept": "application/json"})
+
+    assert answer.status_code == 403
+    assert answer.json() == {"detail": "your account isn't a member of any portfolio"}
+
+
+def test_an_invitation_shows_the_day_it_was_made_on_the_installs_clock(owner, session_factory):
+    _issue(owner, session_factory)
+    with session_factory() as db:
+        db.scalars(select(PortfolioInvite)).one().created_at = dt.datetime(
+            2026, 7, 4, 23, 5, tzinfo=dt.timezone.utc)
+        db.commit()
+
+    page = owner.get("/members", headers=HTML).text
+
+    assert "05 Jul 2026" in page and "04 Jul" not in page
