@@ -33,7 +33,7 @@ from fastapi.testclient import TestClient
 from hypothesis import Phase, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule, run_state_machine_as_test
-from sqlalchemy import select, text
+from sqlalchemy import select
 
 import factories as fac
 from app import auth as auth_mod
@@ -50,6 +50,7 @@ from app.models import (
 )
 from appcore import make_session_factory
 from appcore.config import DatabaseSettings
+from appcore.testing import empty
 from test_routes import PASSWORD, pre_auth_csrf
 
 HTML = {"accept": "text/html"}
@@ -340,13 +341,7 @@ def env(app_module, template_db, tmp_path, monkeypatch):
                 port=int(os.environ["APP_DATABASE__PORT"]),
                 name=os.environ["APP_DATABASE__NAME"], user=os.environ["APP_DATABASE__USER"],
                 password=os.environ["APP_DATABASE__PASSWORD"]))
-            with factory() as s:
-                names = [r[0] for r in s.execute(text(
-                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
-                    "AND tablename <> 'alembic_version'"))]
-                s.execute(text("TRUNCATE " + ", ".join(f'"{n}"' for n in names)
-                               + " RESTART IDENTITY CASCADE"))
-                s.commit()
+            empty(template_db)
         else:
             path = tmp_path / f"walk{len(made)}.db"
             shutil.copy(template_db, path)

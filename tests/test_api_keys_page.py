@@ -172,7 +172,7 @@ def test_the_list_says_where_a_key_no_longer_reaches(client, session_factory):
         s.commit()
 
     page = client.get("/profile", headers=HTML).text
-    row = page[page.index("<td>sync</td>"):].split("</tr>")[0]
+    row = page[page.index('<td class="words">sync '):].split("</tr>")[0]
 
     assert re.search(r"Left\s*<span class=\"sub\">— you no longer have access", row)
     assert re.search(r"Viewing\s*<span class=\"sub\">— read only here", row)

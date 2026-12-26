@@ -542,6 +542,12 @@ def expected_csrf(request: Request, db: DbSession) -> str | None:
     return request.cookies.get(PRE_AUTH_CSRF_COOKIE)
 
 
+def _same(provided: str | None, expected: str | None) -> bool:
+    """Compared as bytes: `compare_digest` raises on a string that is not ASCII."""
+    return bool(expected and provided) and hmac.compare_digest(
+        provided.encode("utf-8", "replace"), expected.encode("utf-8", "replace"))
+
+
 async def verify_csrf(request: Request, db: DbSession) -> None:
     """403 unless the request echoes the session's CSRF token (X-CSRF-Token
     header or a `_csrf` form field)."""
@@ -550,8 +556,7 @@ async def verify_csrf(request: Request, db: DbSession) -> None:
         form = await request.form()
         value = form.get("_csrf")
         provided = value if isinstance(value, str) else None
-    expected = expected_csrf(request, db)
-    if not expected or not provided or not hmac.compare_digest(provided, expected):
+    if not _same(provided, expected_csrf(request, db)):
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token")
 
 
@@ -571,14 +576,23 @@ async def verify_pre_auth_csrf(request: Request) -> None:
     form = await request.form()
     value = form.get("_csrf")
     provided = value if isinstance(value, str) else request.headers.get("x-csrf-token")
-    expected = request.cookies.get(PRE_AUTH_CSRF_COOKIE)
-    if not expected or not provided or not hmac.compare_digest(provided, expected):
+    if not _same(provided, request.cookies.get(PRE_AUTH_CSRF_COOKIE)):
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token")
 
 
 # --------------------------------------------------------------------------- #
 # Session helpers shared by every router
 # --------------------------------------------------------------------------- #
+
+class NoPortfolio(HTTPException):
+    """Signed in, and in no portfolio: they deleted their only one, or were removed
+    from somebody else's. A browser is answered with a page to start one, which is a
+    form, so the session's CSRF token travels with it."""
+
+    def __init__(self, csrf: str) -> None:
+        super().__init__(403, "your account isn't a member of any portfolio")
+        self.csrf = csrf
+
 
 @contextmanager
 def scoped_session(request: Request) -> Iterator[tuple[AuthContext, DbSession]]:
@@ -594,7 +608,7 @@ def scoped_session(request: Request) -> Iterator[tuple[AuthContext, DbSession]]:
         if ctx is None:
             raise HTTPException(401, "session expired — reload and log in")
         if ctx.active_portfolio_id is None:
-            raise HTTPException(403, "your account isn't a member of any portfolio")
+            raise NoPortfolio(ctx.session.csrf_token)
         tenancy.bind(db, ctx.active_portfolio_id, ctx.user.id)
         yield ctx, db
         db.commit()

@@ -33,6 +33,13 @@ def csrf(session_factory) -> str:
     return session_csrf(session_factory)
 
 
+def _headings(page: str) -> list[str]:
+    """What is on the page, by the headings on it: an answer built from half of what
+    the page needs came back without its sessions, its keys and its portfolios."""
+    return [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h)).strip()
+            for h in re.findall(r"<h2[^>]*>(.*?)</h2>", page, re.S)]
+
+
 # --------------------------------------------------------------------------- #
 # Password
 # --------------------------------------------------------------------------- #
@@ -90,6 +97,7 @@ def test_a_bad_password_change_is_refused_with_a_reason(client, session_factory,
                        headers=HTML)
 
     assert message in resp.text
+    assert _headings(resp.text) == _headings(client.get("/profile", headers=HTML).text)
 
 
 def test_a_temporary_password_is_cleared_once_it_is_changed(client, session_factory):
@@ -782,11 +790,10 @@ def _accounts(session_factory) -> list:
 ])
 def test_a_non_admin_cannot_manage_accounts_or_settings(client, session_factory, tmp_path,
                                                         monkeypatch, method, path, data):
-    from app import configfile
 
     conf = tmp_path / "config.yaml"
     conf.write_text("timezone: Australia/Melbourne\n", encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(conf))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(conf))
     make_login(client, session_factory, admin=False)
     token = csrf(session_factory)
     with session_factory() as s:
@@ -1023,3 +1030,17 @@ def test_a_new_key_reaches_only_the_portfolios_chosen(client, session_factory):
         key = s.scalar(select(ApiKey))
         assert [p.id for p in key.portfolios] == [chosen]
         assert second.id != chosen
+
+
+def test_the_question_before_removing_somebody_says_who(client, session_factory):
+    """`removemember.js` puts the button's `data-remove` in it, which was empty."""
+    make_login(client, session_factory)
+    with session_factory() as s:
+        fac.add_member(s, s.scalars(select(Portfolio)).one(),
+                       fac.make_user(s, "kit@example.test", name="Kit"))
+        s.commit()
+
+    page = client.get("/members", headers=HTML).text
+
+    assert 'data-remove="Kit"' in page
+    assert not re.search(r'data-remove(?:=""|\s|>)', page)

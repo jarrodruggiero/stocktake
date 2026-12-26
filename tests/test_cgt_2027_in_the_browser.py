@@ -1,5 +1,5 @@
-"""The pages the 2027 rules add to, in a browser at a desk and a phone width
-(decisions.md #150).
+"""The pages the 2027 rules add to, in a browser at every width the visual suite
+has (decisions.md #150).
 
 The visual suite renders its pages at today's date, before 1 July 2027, so none
 of them has the FY page's 2027 columns or the simulator's indexation. These are
@@ -8,16 +8,15 @@ rendered after it, and measured with the same probe.
 
 from __future__ import annotations
 
-import re
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from freezegun import freeze_time
 from test_cgt_2027 import _cpi
-from test_visual import WIDTHS, faults, probe
 
 import factories as fac
+from appcore.shell.testing import browser
 from test_routes import bind_to_only_portfolio, make_login
 
 pytestmark = pytest.mark.visual
@@ -26,22 +25,8 @@ STATIC = Path(__file__).resolve().parent.parent / "app" / "static"
 HTML = {"accept": "text/html"}
 
 
-def _standalone(html: str) -> str:
-    """The page with its stylesheet and scripts inlined, as screenshot.py
-    writes one, so a file:// page renders as the app's does."""
-    css = (STATIC / "style.css").read_text(encoding="utf-8")
-    html = re.sub(r'<link rel="stylesheet" href="/static/style.css[^"]*">',
-                  lambda _m: f"<style>{css}</style>", html)
-
-    def inline(match: re.Match) -> str:
-        path = STATIC / match.group(1)
-        return f"<script>{path.read_text(encoding='utf-8')}</script>" if path.is_file() else ""
-
-    return re.sub(r'<script src="/static/([^"?]+)[^"]*"[^>]*></script>', inline, html)
-
-
 @pytest.fixture
-def pages(client, session_factory, tmp_path) -> dict[str, Path]:
+def pages(client, session_factory) -> dict[str, str]:
     """In January 2029: FY2029's two sales of parcels held through 30 June
     2027, and the simulator selling what is left, with a parcel bought after."""
     with freeze_time("2029-01-15"):
@@ -66,17 +51,12 @@ def pages(client, session_factory, tmp_path) -> dict[str, Path]:
     assert "Indexation (AUD)" in rendered["fy"]
     assert "<td>Indexation</td>" in rendered["simulate"]
     assert "Minimum tax top-up" in rendered["simulate"]
-    out = {}
-    for name, page in rendered.items():
-        out[name] = tmp_path / f"{name}.html"
-        out[name].write_text(_standalone(page), encoding="utf-8")
-    return out
+    return rendered
 
 
-@pytest.mark.parametrize("width_name", sorted(WIDTHS))
 @pytest.mark.parametrize("page", ["fy", "simulate"])
-def test_the_2027_working_lays_out_at_both_widths(pages, page, width_name):
-    report = probe(pages[page], WIDTHS[width_name])
-    assert not report.get("error"), report["error"]
+def test_the_2027_working_lays_out_at_every_width(pages, page):
+    found = {width: browser.faults(report)
+             for width, report in browser.measured(pages[page], STATIC).items()}
 
-    assert faults(report) == []
+    assert found == {width: [] for width in browser.WIDTHS}

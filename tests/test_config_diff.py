@@ -22,7 +22,7 @@ from app import configfile
 def config_file(tmp_path, monkeypatch):
     """A real config.yaml on disk, which is what `load()` reads."""
     path = tmp_path / "config.yaml"
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
     return path
 
 
@@ -83,7 +83,7 @@ def test_an_empty_file_is_asked_for_everything(config_file):
 
 
 def test_a_missing_file_is_asked_for_everything(tmp_path, monkeypatch):
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(tmp_path / "nothing.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(tmp_path / "nothing.yaml"))
 
     assert configfile.not_yet_provided({"timezone": "X"}) == {"timezone": "X"}
 
@@ -98,7 +98,7 @@ def test_an_unreadable_file_asks_for_everything_rather_than_guessing(
     def refuse():
         raise PermissionError("nope")
 
-    monkeypatch.setattr(configfile, "load", refuse)
+    monkeypatch.setattr("appcore.shell.configfile.load", refuse)
 
     assert configfile.not_yet_provided({"timezone": "Australia/Melbourne"}) == {
         "timezone": "Australia/Melbourne"}

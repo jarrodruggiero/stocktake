@@ -277,3 +277,27 @@ def test_the_login_page_offers_a_passkey_only_when_one_can_work(secure, client, 
     assert _offers_passkeys(client) is False                # configured, plain HTTP
     app_module.settings.auth.webauthn.enabled = False       # restored by `secure`
     assert _offers_passkeys(secure) is False                # HTTPS, not configured
+
+
+# What is not an answer, by what is wrong with it.
+NOT_AN_ANSWER = {
+    "nothing": "", "not JSON": "not json", "null": "null", "a list": "[]", "a number": "7",
+    "text": '"text"', "no id": "{}", "a null id": '{"rawId": null}',
+    "a number for an id": '{"rawId": 7}', "true for an id": '{"rawId": true}',
+    "a list for an id": '{"rawId": []}', "an object for an id": '{"rawId": {}}',
+    "a NUL in the id": '{"rawId": "a\\u0000b"}', "an empty id": '{"rawId": ""}',
+    "5000 characters of id": json.dumps({"rawId": "x" * 5000}),
+    "a list 100,000 deep": "[" * 100_000}
+
+
+@pytest.mark.parametrize("what", NOT_AN_ANSWER)
+def test_an_answer_no_authenticator_gives_is_refused(secure, what):
+    """Nobody has signed in yet, so anybody at all can send one."""
+    csrf = pre_auth_csrf(secure)
+    token = secure.post("/login/passkey/options", data={"_csrf": csrf}).json()["token"]
+
+    resp = secure.post("/login/passkey", data={
+        "_csrf": csrf, "token": token, "credential": NOT_AN_ANSWER[what]})
+
+    assert resp.status_code == 400
+    assert resp.json()["error"].startswith("That passkey")

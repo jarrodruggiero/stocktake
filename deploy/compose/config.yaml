@@ -159,8 +159,10 @@ auth:
   #   window_minutes: 15    # how long failures are remembered
   #   lockout_minutes: 15   # how long the wait lasts
 
-  # ── Passkeys and security keys — RESERVED, nothing reads this yet ─────────
-  # Two things must be true before WebAuthn can be switched on:
+  # ── Passkeys and security keys ────────────────────────────────────────────
+  # A passkey signs you in on its own: the browser asks for a fingerprint, a
+  # face or a PIN, so it stands in for the password and the code. Once this is
+  # set, add one from your profile. Two things must be true first:
   #
   #   1. HTTPS. WebAuthn requires a secure context, so http://stocktake.home
   #      cannot do it. That is a browser rule, not a limit of this app.

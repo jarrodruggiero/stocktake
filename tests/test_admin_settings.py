@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from formdata import as_sent
+from pydantic_settings import SettingsConfigDict
 
 from app import configfile, lifecycle
 from app.settings import PortfolioSettings
@@ -50,7 +51,7 @@ def config_file(tmp_path, monkeypatch):
     """A real config file on disk, pointed at by the module under test."""
     path = tmp_path / "config.yaml"
     path.write_text(DOCUMENTED, encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
     return path
 
 
@@ -63,7 +64,7 @@ def test_a_normal_file_is_writable(config_file):
 
 
 def test_a_missing_file_is_reported_rather_than_crashing(tmp_path, monkeypatch):
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(tmp_path / "absent.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(tmp_path / "absent.yaml"))
 
     state = configfile.writability()
 
@@ -307,7 +308,7 @@ def test_a_read_only_deployment_shows_the_values_but_no_save_button(client, sess
     conf_dir.mkdir()
     path = conf_dir / "config.yaml"
     path.write_text(DOCUMENTED, encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
     make_login(client, session_factory, admin=True)
     original = stat.S_IMODE(os.stat(conf_dir).st_mode)
     os.chmod(conf_dir, 0o500)
@@ -334,7 +335,7 @@ def test_saving_through_a_read_only_file_is_refused(client, session_factory,
     conf_dir.mkdir()
     path = conf_dir / "config.yaml"
     path.write_text(DOCUMENTED, encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
     make_login(client, session_factory, admin=True)
     csrf = session_csrf(session_factory)
     original = stat.S_IMODE(os.stat(conf_dir).st_mode)
@@ -436,7 +437,7 @@ def test_save_and_restart_does_both(client, session_factory, monkeypatch, tmp_pa
     conf_dir.mkdir()
     path = conf_dir / "config.yaml"
     path.write_text(DOCUMENTED, encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
     asked = []
     monkeypatch.setattr(lifecycle, "request_stop", lambda reason: asked.append(reason))
     make_login(client, session_factory, admin=True)
@@ -449,7 +450,7 @@ def test_save_and_restart_does_both(client, session_factory, monkeypatch, tmp_pa
     assert resp.status_code == 200
     assert "Settings saved" in resp.text
     assert len(asked) == 1                              # …and it restarted
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
     assert configfile.load()["price_feed"]["hour"] == 7  # …having saved first
 
 
@@ -461,7 +462,7 @@ def test_saving_without_the_restart_flag_does_not_restart(client, session_factor
     conf_dir.mkdir()
     path = conf_dir / "config.yaml"
     path.write_text(DOCUMENTED, encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
     asked = []
     monkeypatch.setattr(lifecycle, "request_stop", lambda reason: asked.append(reason))
     make_login(client, session_factory, admin=True)
@@ -483,7 +484,7 @@ def test_restart_is_offered_even_when_the_config_is_read_only(client, session_fa
     conf_dir.mkdir()
     path = conf_dir / "config.yaml"
     path.write_text(DOCUMENTED, encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
     make_login(client, session_factory, admin=True)
     original = stat.S_IMODE(os.stat(conf_dir).st_mode)
     os.chmod(conf_dir, 0o500)
@@ -519,7 +520,7 @@ def live_settings(monkeypatch, tmp_path):
 
     conf_dir = tmp_path / "config"
     conf_dir.mkdir()
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(conf_dir / "config.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(conf_dir / "config.yaml"))
     monkeypatch.setattr(lifecycle, "request_stop", lambda reason: None)
     live = main_mod.settings
     before = live.model_copy(deep=True)
@@ -535,6 +536,65 @@ def _save_as_drawn(client, change: dict):
     form.update(change)
     resp = client.post("/admin/settings", data=form, headers={"accept": "text/html"})
     assert resp.status_code == 200 and "Settings saved" in resp.text
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", resp.text))
+
+
+def test_only_what_was_changed_is_written_down(client, session_factory, live_settings):
+    """In the file a default is a comment and a line is a decision. A save that wrote
+    the whole page pinned every default of the day, kept what the environment says
+    after the environment stopped saying it, and said that settings nobody had touched
+    were waiting for a restart."""
+    from test_routes import make_login
+
+    live, path = live_settings
+    path.write_text(DOCUMENTED, encoding="utf-8")
+    make_login(client, session_factory, admin=True)
+    live.auth.session_idle_minutes = 5          # as an environment variable would
+
+    said = _save_as_drawn(client, {"auth.session_ttl_days": "14"})
+
+    assert path.read_text(encoding="utf-8") == DOCUMENTED.replace(
+        "session_ttl_days: 30", "session_ttl_days: 14")
+    assert "Settings saved. Applied immediately." in said
+
+
+def test_a_save_says_what_still_waits_for_a_restart(client, session_factory, live_settings):
+    from test_routes import make_login
+
+    live, path = live_settings
+    path.write_text(DOCUMENTED, encoding="utf-8")
+    make_login(client, session_factory, admin=True)
+
+    said = _save_as_drawn(client, {"log_level": "ERROR", "auth.session_ttl_days": "14"})
+
+    assert "Settings saved. Log level takes effect when" in said
+
+
+@pytest.mark.parametrize("name", [o.name for o in configfile.OPTIONS if o.optional])
+def test_an_optional_setting_left_empty_goes_back_to_its_default(client, session_factory,
+                                                                 live_settings, name):
+    """Emptied on the page, it is unset: now, and when the file is next read. Written
+    down as nothing, the sign-in button's label stopped the next start."""
+    from test_routes import make_login
+
+    live, path = live_settings
+    path.write_text(DOCUMENTED, encoding="utf-8")
+    was = {name: "Asia/Tokyo" if name.endswith("timezone") else "https://somewhere.example"}
+    configfile.save(was)
+    configfile.apply_live(live, was)
+    make_login(client, session_factory, admin=True)
+
+    _save_as_drawn(client, {name: "  "})
+
+    class Restarted(PortfolioSettings):
+        model_config = SettingsConfigDict(yaml_file=str(path))
+
+    class New(PortfolioSettings):
+        model_config = SettingsConfigDict(yaml_file=str(path.with_name("none.yaml")))
+
+    default = configfile.effective(New(), option(name))
+    assert configfile.effective(live, option(name)) == default
+    assert configfile.effective(Restarted(), option(name)) == default
 
 
 def test_a_feed_timezone_left_to_follow_still_follows_after_a_save(client, session_factory,
@@ -982,7 +1042,7 @@ def test_a_save_changes_its_own_line_and_no_other(config_file):
 
 
 def test_no_file_at_all_reads_as_nothing_written(tmp_path, monkeypatch):
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(tmp_path / "absent.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(tmp_path / "absent.yaml"))
 
     assert configfile.load() == {}
 
@@ -996,7 +1056,7 @@ def test_probing_leaves_nothing_behind(config_file, tmp_path, monkeypatch):
     that may not exist yet. A probe left behind is litter beside somebody's
     configuration."""
     configfile.writability()
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(tmp_path / "fresh" / "config.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(tmp_path / "fresh" / "config.yaml"))
 
     assert configfile.creatable().writable is True
     assert sorted(p.name for p in tmp_path.rglob("*")) == ["config.yaml", "fresh"]
@@ -1023,7 +1083,7 @@ def test_the_reason_carries_the_systems_own_words_when_it_has_some(config_file, 
                                                                     error, shown):
     def refuse(*args, **kwargs):
         raise error
-    monkeypatch.setattr(configfile.tempfile, "NamedTemporaryFile", refuse)
+    monkeypatch.setattr("appcore.shell.configfile.tempfile.NamedTemporaryFile", refuse)
 
     assert shown in configfile.writability().reason
 
@@ -1036,7 +1096,7 @@ def test_the_wizards_reason_carries_the_systems_own_words_when_it_has_some(
     import pathlib
 
     folder = tmp_path / "absent"
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(folder / "config.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(folder / "config.yaml"))
 
     def refuse(self, *args, **kwargs):
         raise error
@@ -1072,7 +1132,7 @@ def test_a_file_of_nothing_but_comments_reads_as_nothing_and_takes_a_write(tmp_p
     empty mapping: the reader and the wizard's merge both have to see one."""
     path = tmp_path / "config.yaml"
     path.write_text("# everything here is commented out\n# timezone: Asia/Tokyo\n", encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
 
     assert configfile.load() == {}
     configfile.write_tree({"timezone": "Asia/Tokyo"})

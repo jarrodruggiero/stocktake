@@ -27,7 +27,7 @@
       s1: v("--viz-1"), s2: v("--viz-2"), s3: v("--viz-3"),
       pos: v("--viz-pos"), neg: v("--viz-neg"),
       grid: v("--viz-grid"), axis: v("--viz-axis"), ink: v("--viz-ink"),
-      surface: v("--panel"),
+      text: v("--text"), surface: v("--panel"),
     };
   }
 
@@ -238,9 +238,11 @@
        so using them as "series 4 and 5" both reuses a reserved meaning and,
        because `--viz-pos` IS `--viz-1`, painted the fourth slice the same
        colour as the first. A four-slice doughnut had two identical wedges.
-       Three hues then a neutral; beyond that it repeats, which is a signal
-       there are too many categories to colour-code at all. */
-    const palette = [t.s1, t.s2, t.s3, t.ink];
+       Three hues then the page's own ink: `--viz-ink`, the grey the axes are
+       labelled in, is the violet's lightness and close to its hue. Beyond that
+       it repeats, which is a signal there are too many categories to
+       colour-code at all. */
+    const palette = [t.s1, t.s2, t.s3, t.text];
     const allMoney = data.datasets.every((d) => d.kind === "money");
     const allPercent = data.datasets.every((d) => d.kind === "percent");
     const kind = data.type === "area" ? "line" : data.type === "hbar" ? "bar" : data.type;
