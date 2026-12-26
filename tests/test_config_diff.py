@@ -178,10 +178,18 @@ def test_any_text_saved_is_the_text_the_app_reads_back(config_file, option, raw)
     assert read == value
 
 
-@given(option=st.sampled_from(LISTS), items=st.lists(typed, min_size=1, max_size=4))
-def test_any_list_saved_is_the_list_the_app_reads_back(config_file, option, items):
+# A trusted proxy has to be an address. Two of these are numbers in base 60 as well.
+addresses = st.one_of(
+    st.sampled_from(["1:2:3:4:5:6:7:8", "2001:0:0:0:0:0:0:1", "10.0.0.0/8", "::1"]),
+    st.ip_addresses().map(str), st.ip_addresses().map(lambda one: one.exploded))
+
+
+@given(option=st.sampled_from(LISTS), data=st.data())
+def test_any_list_saved_is_the_list_the_app_reads_back(config_file, option, data):
     import yaml as pyyaml
 
+    one = addresses if option.name == "auth.trusted_proxies" else typed
+    items = data.draw(st.lists(one, min_size=1, max_size=4))
     value = configfile.coerce(option, "\n".join(items))
     config_file.write_text("auth:\n  oidc:\n    enabled: true\n", encoding="utf-8")
     configfile.save({option.name: value})
