@@ -61,13 +61,13 @@ sys.path.insert(0, str(TESTS_DIR))
 import pytest  # noqa: E402
 from hypothesis import HealthCheck  # noqa: E402
 from hypothesis import settings as generated  # noqa: E402
-from sqlalchemy import text  # noqa: E402
 
 from app import pricefeed, providers, queries, tenancy  # noqa: E402
 from app.models import Portfolio, PortfolioMember, User  # noqa: E402
 from appcore import make_session_factory, upgrade_to_head  # noqa: E402
 from appcore.config import DatabaseSettings  # noqa: E402
 from appcore.db import make_engine  # noqa: E402
+from appcore.testing import empty  # noqa: E402
 
 # Generated cases (the tests using Hypothesis) are the same every run, so a red
 # build can be reproduced from its log. `HYPOTHESIS_PROFILE=explore` searches
@@ -108,33 +108,27 @@ def template_db():
     """The migrated schema, built once per session.
 
     SQLite gets a template file to copy; Postgres gets its one database
-    migrated in place (there is no file to copy, so isolation is by truncation
-    instead — see `db_path`).
+    migrated in place (there is no file to copy, so it is emptied before each
+    test instead, over a connection kept for that — see `db_path`).
     """
     if BACKEND == "postgres":
         upgrade_to_head(_pg_settings(), str(APP_ROOT / "app" / "migrations"))
-        return None
+        engine = make_engine(_pg_settings())
+        yield engine
+        engine.dispose()
+        return
     path = _TMP_ROOT / "template.db"
     upgrade_to_head(
         DatabaseSettings(type="sqlite", path=str(path)), str(APP_ROOT / "app" / "migrations")
     )
-    return path
+    yield path
 
 
 @pytest.fixture
 def db_path(template_db, tmp_path: Path):
     """A clean database for one test."""
     if BACKEND == "postgres":
-        # Empty every table but keep the schema (and alembic's own bookkeeping).
-        engine = make_engine(_pg_settings())
-        with engine.begin() as conn:
-            names = [r[0] for r in conn.execute(text(
-                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
-                "AND tablename <> 'alembic_version'"))]
-            if names:
-                conn.execute(text(
-                    "TRUNCATE " + ", ".join(f'"{n}"' for n in names) + " RESTART IDENTITY CASCADE"))
-        engine.dispose()
+        empty(template_db)
         return None
     path = tmp_path / "portfolio.db"
     shutil.copy(template_db, path)

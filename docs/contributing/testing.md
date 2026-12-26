@@ -207,13 +207,14 @@ and runs every time.
 ## The visual tests
 
 `tests/test_visual.py` renders every page through `tools/screenshot.py` and
-measures it in headless Chrome at 1400px and 412px, failing on four faults: the
-document scrolling sideways, an element past the viewport edge, text outside its
-own box, and a popup opening off screen.
+measures it in headless Chrome at 1400px, 1200px and 412px. The measuring is
+appcore's, the same in every app of the suite: the document scrolling sideways,
+text outside its own box, a popup off screen, a word broken in two on a button,
+a button in a table that has to be scrolled to at a desk, two cards touching.
 
-They are **deselected by default** — a full pass drives a browser over 28 pages
-twice and takes about two and a half minutes, which is not what `pytest tests`
-should cost. Select them with `-m visual`; CI runs them as their own job.
+They are **deselected by default** — a full pass drives a browser over every
+page, which is not what `pytest tests` should cost. Select them with
+`-m visual`; CI runs them as their own job.
 
 Two things to know before changing them:
 

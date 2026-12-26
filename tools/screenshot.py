@@ -55,8 +55,10 @@ sys.path.insert(0, str(APP_ROOT))
 
 import pyotp  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import select  # noqa: E402
 
-from app import lifecycle, main  # noqa: E402
+from app import auth, lifecycle, main  # noqa: E402
+from app.models import User  # noqa: E402
 from appcore import sibling  # noqa: E402
 from appcore.testing import OtherApps  # noqa: E402
 
@@ -343,6 +345,15 @@ def render_all() -> None:
     save("24b-linked-apps-connected", client.get("/admin/apps?saved=1", headers=HTML).text)
     save("16g-dashboard-cash", client.get("/", headers=HTML).text)
 
+    # Signed in somewhere else as well, and with a key: the two tables that end in a
+    # button, with as long an address as there is.
+    with main.app.state.session_factory() as s:
+        auth.create_session(
+            s, s.scalars(select(User)).one(), main.settings, active_portfolio_id=1,
+            ip="2001:db8:85a3:8d3:1319:8a2e:370:7348", user_agent="Mozilla/5.0 (Windows NT) Firefox/140.0")
+        s.commit()
+    client.post("/keys/new", headers=HTML, data={
+        "_csrf": token("/profile"), "name": "Dashboard in the hallway", "portfolios": "1"})
     # In two portfolios, the profile offers where a sign-in lands. Last, since
     # making a portfolio opens it, and every page after would show it empty.
     client.post("/portfolio/new", data={

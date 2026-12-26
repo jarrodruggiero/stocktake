@@ -23,9 +23,9 @@ uv run python tools/screenshot.py                   # -> shots/
 ```
 
 Measuring those pages is no longer a tool: it is `tests/test_visual.py`, which
-renders them itself and checks both widths. `screenshot.py` stays because
-looking at a page catches what no assertion was written for. `browser.py` is
-where both of them find Chrome.
+renders them itself and checks every width. `screenshot.py` stays because
+looking at a page catches what no assertion was written for. `browser.py` finds
+Chrome for the tests that work a page, and for `render_brand.py`.
 
 **The one that will catch you:** compare numbers with the price feed **off**
 (`APP_PRICE_FEED__ENABLED=false`) when the "after" side is a test container.

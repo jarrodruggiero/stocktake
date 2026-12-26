@@ -1,4 +1,4 @@
-"""Every page, at a desktop AND a phone width, with the fault stated as a number.
+"""Every page, at a desktop, a laptop AND a phone width, with the fault in words.
 
 Every layout bug this project has had was found by a person looking at a page,
 and the ones that took longest only existed at one width — a calendar cropped to
@@ -7,21 +7,20 @@ the page through. All of them rendered perfectly at 1400px, which was the only
 width anything was ever checked at.
 
 Marked `visual` and deselected by default (see `addopts` in pyproject.toml)
-because a full pass drives a real browser over every page twice and takes
-minutes, which is not what `pytest tests` should cost. CI runs them as their own
-job:
+because a full pass drives a real browser over every page, which is not what
+`pytest tests` should cost. CI runs them as their own job:
 
     uv run pytest tests -m visual
 
-The pages come from `tools/screenshot.py`, run as a subprocess rather than
-imported: it rewrites `os.environ` and reads `sys.argv` at import time, so
-importing it mid-session would hand it pytest's arguments and leak its
-configuration into every test that ran afterwards.
+What measures a page is appcore's, as in every app of the suite. The pages come
+from `tools/screenshot.py`, run as a subprocess rather than imported: it
+rewrites `os.environ` and reads `sys.argv` at import time, so importing it
+mid-session would hand it pytest's arguments and leak its configuration into
+every test that ran afterwards.
 """
 
 from __future__ import annotations
 
-import json
 import re
 import subprocess
 import sys
@@ -30,19 +29,14 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+from appcore.shell.testing import browser
 
-from tools.browser import find_chrome  # noqa: E402
+ROOT = Path(__file__).resolve().parent.parent
 
 pytestmark = pytest.mark.visual
 
-CHROME = find_chrome()
-if CHROME is None:
+if browser.find_chrome() is None:
     pytest.skip("no headless Chrome on this machine", allow_module_level=True)
-
-# 1400 is the layout's design width; 412 is a Pixel-class phone in CSS pixels.
-WIDTHS = {"desktop": 1400, "mobile": 412}
 
 # The page inventory, named rather than globbed. Parametrising over a static
 # list means the render can stay in a session fixture — and a page added to
@@ -62,35 +56,6 @@ PAGES = [
     "23-admin-settings", "24-linked-apps", "24b-linked-apps-connected",
 ]
 
-PROBE = (ROOT / "tests" / "visual_probe.js").read_text(encoding="utf-8")
-
-# The page under test goes in an IFRAME of the wanted width, not a window of it.
-# `--window-size=412,900` is silently clamped: headless Chrome will not go below
-# 500px in any headless mode, so a check that trusted the flag was measuring a
-# 500px viewport while claiming to measure a phone. An iframe gets its own
-# viewport, so media queries and `100vw` resolve to its width.
-#
-# Its document cannot write the outer title without
-# `--allow-file-access-from-files`: two `file://` documents are otherwise
-# different origins.
-WRAPPER = """<!doctype html><html><body style="margin:0">
-<iframe id="f" src="%s" style="width:%dpx;height:900px;border:0"></iframe>
-<script>
-var frame = document.getElementById("f");
-var tries = 0;
-function collect() {
-  var title = "";
-  try { title = frame.contentDocument.title; } catch (e) { title = "BLOCKED " + e.message; }
-  if (title.indexOf("VC") === 0 || title.indexOf("BLOCKED") === 0 || ++tries > 60) {
-    document.title = title || "probe silent";
-    return;
-  }
-  setTimeout(collect, 50);
-}
-frame.addEventListener("load", collect);
-</script></body></html>
-"""
-
 
 @pytest.fixture(scope="session")
 def shots() -> Path:
@@ -105,109 +70,108 @@ def shots() -> Path:
     return out
 
 
-def probe(page: Path, width: int) -> dict:
-    """Render one page at one width and return what the probe measured."""
-    with tempfile.TemporaryDirectory() as tmp:
-        instrumented = Path(tmp) / "page.html"
-        instrumented.write_text(
-            page.read_text(encoding="utf-8").replace("</body>", f"<script>{PROBE}</script></body>"), encoding="utf-8")
-        return measured(instrumented, width)
-
-
-def measured(page: Path, width: int) -> dict:
-    """What a page's own script put in its title, at one width."""
-    with tempfile.TemporaryDirectory() as tmp:
-        wrapper = Path(tmp) / "wrapper.html"
-        wrapper.write_text(WRAPPER % (page.as_uri(), width), encoding="utf-8")
-
-        out = subprocess.run(
-            [CHROME, "--headless", "--disable-gpu", "--dump-dom",
-             "--allow-file-access-from-files",
-             # Chrome needs no sandbox where it cannot get one (containers,
-             # some runners) and refuses to start otherwise.
-             "--no-sandbox",
-             # Room for the frame plus the browser's own minimum.
-             f"--window-size={max(width + 80, 620)},960",
-             "--virtual-time-budget=6000",
-             wrapper.as_uri()],
-            capture_output=True, text=True, timeout=90,
-        ).stdout
-
-        marker = out.find("VC{")
-        if marker < 0:
-            return {"error": "probe did not run"}
-        return json.loads(out[marker + 2:out.find("</title>", marker)])
-
-
-def faults(report: dict) -> list[str]:
-    """What the probe found wrong, in words; nothing when nothing is."""
-    found = []
-    if report["overflow"] > 0:
-        found.append(f"the document scrolls sideways by {report['overflow']}px")
-    if report["wide"]:
-        found.append("past the edge: " + ", ".join(report["wide"][:4]))
-    if report["spill"]:
-        found.append("text outside its box: " + ", ".join(report["spill"][:4]))
-    if report.get("panels"):
-        found.append("popups off screen: " + ", ".join(report["panels"][:4]))
-    return found
-
-
-@pytest.mark.parametrize("width_name", sorted(WIDTHS))
 @pytest.mark.parametrize("page", PAGES)
-def test_the_page_has_no_layout_faults(shots: Path, page: str, width_name: str) -> None:
+def test_the_page_has_no_layout_faults(shots: Path, page: str) -> None:
     html = shots / f"{page}.html"
     assert html.exists(), f"{page} was not rendered — is it still in screenshot.py?"
 
-    report = probe(html, WIDTHS[width_name])
-    assert not report.get("error"), f"{page}: {report['error']}"
+    found = {width: browser.faults(report) for width, report in
+             browser.measured(html.read_text(encoding="utf-8")).items()}
 
-    found = faults(report)
-    assert not found, f"{page} at {width_name} ({WIDTHS[width_name]}px):\n  " + \
-        "\n  ".join(found)
+    assert found == {width: [] for width in browser.WIDTHS}
 
 
-@pytest.mark.parametrize("width", [1100, WIDTHS["desktop"]])
-def test_six_tiles_hold_a_six_figure_sum(shots: Path, tmp_path: Path, width: int) -> None:
-    """Cash is a sixth tile, and six in one row are too narrow for a portfolio of any
-    size: at 1100px the sample's own four figures ran past their edges."""
-    html = (shots / "16g-dashboard-cash.html").read_text(encoding="utf-8")
-    html, figures = re.subn(r'(<span class="big">.*?<span class="m">)[^<]*', r"\g<1>$123,456.78", html)
-    assert figures == 6
-    page = tmp_path / "six.html"
-    page.write_text(html, encoding="utf-8")
-    assert faults(probe(page, width)) == []
+@pytest.mark.parametrize("page, sums", [
+    ("16g-dashboard-cash", 6), ("16e-fy", 5),
+    ("16c-holding", 4),         # and the units held, which are no sum
+])
+def test_a_row_of_tiles_holds_a_seven_figure_sum(
+        shots: Path, monkeypatch, page: str, sums: int) -> None:
+    """Figures ran past the edges of their tiles at 1100px, six in one row."""
+    monkeypatch.setattr(browser, "WIDTHS", {
+        f"{width}px": width for width in (412, 780, 900, 1000, 1160, 1280, 1400)})
+    html, figures = re.subn(r'(<span class="big">.*?<span class="m">)[^<]*', r"\g<1>$1,234,567.89",
+                            (shots / f"{page}.html").read_text(encoding="utf-8"))
+    assert figures == sums
+
+    found = {width: browser.faults(report) for width, report in browser.measured(html).items()}
+
+    assert found == {width: [] for width in browser.WIDTHS}
 
 
-@pytest.mark.parametrize("width", sorted(WIDTHS.values()))
-def test_an_account_and_its_tick_are_seen_without_scrolling(
-        shots: Path, tmp_path: Path, width: int) -> None:
+def _answers(monkeypatch, html: str, script: str) -> dict:
+    """What a script returns from inside a page, at every width."""
+    monkeypatch.setattr(browser, "PROBE", 'document.addEventListener("DOMContentLoaded", () => {'
+                        f'document.title = "VC" + JSON.stringify((() => {{{script}}})()); }});')
+    return browser.measured(html)
+
+
+def test_six_tiles_are_two_rows_of_three(shots: Path, monkeypatch) -> None:
+    """In one row their figures were half the size, and five and one leaves one alone."""
+    tops = _answers(monkeypatch, (shots / "16g-dashboard-cash.html").read_text(encoding="utf-8"), """
+        return Array.from(document.querySelector(".tiles").children,
+                          tile => Math.round(tile.getBoundingClientRect().top));""")
+    rows = {width: [seen.count(top) for top in sorted(set(seen))] for width, seen in tops.items()}
+    assert rows == {"desktop": [3, 3], "laptop": [3, 3], "phone": [2, 2, 2]}
+
+
+@pytest.mark.parametrize("page, what", [
+    ("4-recovery-codes", ".codes code"),            # in two halves it reads as two codes
+    ("11c-profile-portfolios", ".tablewrap td button"),
+])
+def test_its_words_stand_on_one_line(shots: Path, monkeypatch, page: str, what: str) -> None:
+    lines = _answers(monkeypatch, (shots / f"{page}.html").read_text(encoding="utf-8"), """
+        return Array.from(document.querySelectorAll("%s")).filter(el => el.checkVisibility())
+          .map(el => {
+            const words = document.createRange();
+            words.selectNodeContents(el);
+            return new Set(Array.from(words.getClientRects(), line => Math.round(line.top))).size;
+          });""" % what)
+    assert {width: set(seen) for width, seen in lines.items()} == {
+        width: {1} for width in browser.WIDTHS}
+
+
+def test_every_kind_of_box_is_as_tall_as_the_others(monkeypatch) -> None:
+    """In a row they stand on one line, so a taller one had its label above the rest."""
+    kinds = ["<input value='Kit'>", "<input type='date'>", "<input type='number'>",
+             "<input type='password'>", "<input type='file'>",
+             "<select><option>Buy</select>", "<output>1,234</output>"]
+    style = (ROOT / "app" / "static" / "style.css").read_text(encoding="utf-8")
+    boxes = "".join(f"<label>One {kind}</label>" for kind in kinds)
+    page = (f"<!doctype html><html><head><style>{style}</style></head>"
+            f"<body><div class='panel'><div class='row'>{boxes}</div></div></body></html>")
+    found = _answers(monkeypatch, page, """
+        return Array.from(document.querySelectorAll(".panel label > *"),
+                          box => Math.round(box.getBoundingClientRect().height * 10) / 10);""")
+    for width, heights in found.items():
+        assert len(heights) == len(kinds)
+        assert max(heights) - min(heights) < 0.5, (width, heights)
+
+
+def test_an_account_and_its_tick_are_seen_without_scrolling(shots: Path, monkeypatch) -> None:
     """The table may scroll inside its box; what a tick is for may not be out of sight."""
-    script = """<script>document.addEventListener("DOMContentLoaded", function () {
-      var box = document.querySelector("table.accounts").parentElement.getBoundingClientRect();
-      var out = [];
-      document.querySelectorAll("table.accounts tbody tr").forEach(function (row) {
-        [row.querySelector("input[type=checkbox]"), row.querySelector("th")].forEach(function (el) {
-          var r = el.getBoundingClientRect();
-          if (r.width === 0 || r.left < box.left || r.right > box.right) { out.push(el.tagName); }
+    html = (shots / "24b-linked-apps-connected.html").read_text(encoding="utf-8")
+    found = _answers(monkeypatch, html, """
+        const box = document.querySelector("table.accounts").parentElement.getBoundingClientRect();
+        const out = [];
+        document.querySelectorAll("table.accounts tbody tr").forEach(row => {
+          [row.querySelector("input[type=checkbox]"), row.querySelector("th")].forEach(el => {
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.left < box.left || r.right > box.right) { out.push(el.tagName); }
+          });
+          out.push(getComputedStyle(row.querySelector("th")).textTransform);
         });
-        out.push(getComputedStyle(row.querySelector("th")).textTransform);
-      });
-      document.title = "VC" + JSON.stringify({ seen: out });
-    });</script></body>"""
-    page = tmp_path / "accounts.html"
-    page.write_text((shots / "24b-linked-apps-connected.html").read_text(encoding="utf-8")
-                    .replace("</body>", script), encoding="utf-8")
-    seen = measured(page, width)["seen"]
-    assert len(seen) >= 3
-    assert set(seen) == {"none"}, "a tick or a name out of sight, or a name in capitals"
+        return out;""")
+    for width, seen in found.items():
+        assert len(seen) >= 3
+        assert set(seen) == {"none"}, f"{width}: a tick or a name out of sight, or in capitals"
 
 
 def test_every_rendered_page_is_listed(shots: Path) -> None:
     """A page added to screenshot.py must be added to PAGES, or it goes unchecked.
 
     The failure this prevents is silent: a new page renders, nothing references
-    it, and it is never measured at either width.
+    it, and it is never measured at any width.
     """
     rendered = {p.stem for p in shots.glob("*.html") if p.name[0].isdigit()}
     assert rendered == set(PAGES), (
