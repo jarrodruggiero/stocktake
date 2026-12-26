@@ -1,0 +1,21 @@
+{# Somebody signed in who is in no portfolio: they deleted their only one, or were
+   removed from somebody else's. Without this it is a refusal on every page, with
+   no way out of it but an administrator. #}
+{% extends "base.html" %}
+{% block title %}Start a portfolio — Stocktake{% endblock %}
+{% block content %}
+<div class="authcard">
+  <h1>Start a portfolio</h1>
+  <p class="note">You aren't in one at the moment. Start your own, or ask somebody for an
+  invitation to theirs.</p>
+  <form class="panel" method="post" action="/portfolio/new">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <label>Name <input name="name" maxlength="80" required autofocus
+                       placeholder="Family portfolio"></label>
+    <div class="commitbar">
+      <button type="submit" class="primary">Create portfolio</button>
+      <button type="submit" class="secondary" formaction="/logout" formnovalidate>Log out</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

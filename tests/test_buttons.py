@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 import factories as fac
+from appcore.shell.testing.guards import problems_in
 from test_routes import bind_to_only_portfolio, make_login
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -146,3 +147,9 @@ def test_cancel_on_the_edit_page_is_a_button(edit_page):
     form = _trade_form(page, trade_id)
     assert re.search(r'<a class="button secondary" href="[^"]+">\s*Cancel</a>', form), (
         "Cancel should look like the dialog's button, not a bare link")
+
+
+def test_no_template_has_what_went_wrong_before():
+    """A link among buttons is drawn as one, what takes something away is red, and the
+    rest of what every app in the suite is checked for."""
+    assert problems_in(TEMPLATES) == []

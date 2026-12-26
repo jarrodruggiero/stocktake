@@ -112,7 +112,7 @@ def contained(monkeypatch, tmp_path, sundries):
     from test_hostile_input import YAHOO_SAYS
     from test_pricefeed import stub_yf
 
-    from app import configfile, lifecycle, statements
+    from app import lifecycle, statements
     from app import main as main_mod
 
     stub_yf(monkeypatch, info=dict(YAHOO_SAYS))
@@ -121,7 +121,7 @@ def contained(monkeypatch, tmp_path, sundries):
     real = Path(main_mod.APP_DIR.parent, "tests", "config.test.yaml")
     config = tmp_path / "config.yaml"
     config.write_text(real.read_text(encoding="utf-8"), encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(config))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(config))
     monkeypatch.setattr(main_mod.settings.imports, "templates_dir", str(tmp_path / "formats"))
     monkeypatch.setattr(main_mod.settings.imports, "staging_dir", str(tmp_path / "staged"))
 

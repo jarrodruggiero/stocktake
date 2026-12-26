@@ -33,6 +33,7 @@ from app import configfile, setupwizard, twofactor
 from app import db as database
 from app.models import Portfolio, RecoveryCode, User
 from appcore.config import DatabaseSettings
+from appcore.shell.configfile import Writability
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 HTML = {"accept": "text/html"}
@@ -74,7 +75,7 @@ def test_a_config_file_entry_is_reported_as_the_source(monkeypatch, tmp_path, ap
         monkeypatch.delenv(name, raising=False)
     path = tmp_path / "config.yaml"
     path.write_text("app_name: portfolio\ndatabase:\n  type: sqlite\n  path: /data/x.db\n", encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
 
     source = database.source(settings)
 
@@ -89,7 +90,7 @@ def test_nothing_anywhere_reads_as_not_configured(monkeypatch, tmp_path, app_mod
     settings = app_module.settings
     for name in [k for k in os.environ if k.startswith("APP_DATABASE__")]:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(tmp_path / "absent.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(tmp_path / "absent.yaml"))
 
     source = database.source(settings)
 
@@ -106,7 +107,7 @@ def test_a_config_file_without_a_database_block_is_not_configured(
         monkeypatch.delenv(name, raising=False)
     path = tmp_path / "config.yaml"
     path.write_text("app_name: portfolio\ntimezone: Australia/Perth\n", encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
 
     assert database.source(settings).configured is False
 
@@ -129,7 +130,7 @@ def test_an_empty_database_block_refuses_to_start_and_names_the_line(
         monkeypatch.delenv(name, raising=False)
     path = tmp_path / "config.yaml"
     path.write_text(text, encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
     connected = []
     monkeypatch.setattr(database, "connect", lambda db, **kw: connected.append(db))
 
@@ -147,7 +148,7 @@ def test_an_empty_database_block_is_no_bar_when_the_environment_chooses(
     monkeypatch.setenv("APP_DATABASE__HOST", "pg.internal")
     path = tmp_path / "config.yaml"
     path.write_text(EMPTIED, encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
     connected = []
     monkeypatch.setattr(database, "connect", lambda db, **kw: connected.append(db))
 
@@ -160,7 +161,7 @@ def test_a_database_block_with_something_in_it_starts(monkeypatch, tmp_path, app
         monkeypatch.delenv(name, raising=False)
     path = tmp_path / "config.yaml"
     path.write_text("database:\n  type: sqlite\n", encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
     connected = []
     monkeypatch.setattr(database, "connect", lambda db, **kw: connected.append(db))
 
@@ -243,6 +244,16 @@ def test_a_sqlite_path_in_a_read_only_directory_is_refused(tmp_path):
 
     assert result.ok is False
     assert "not writable" in result.detail
+
+
+@pytest.mark.parametrize("path", ["x" * 5000, "x" * 5000 + "/stocktake.db"],
+                         ids=["file", "folder"])
+def test_a_path_longer_than_a_disk_allows_is_refused(tmp_path, path):
+    """Asked before there is an account, and it was an error page."""
+    result = database.probe(DatabaseSettings(type="sqlite", path=str(tmp_path / path)))
+
+    assert result.ok is False
+    assert result.detail
 
 
 def test_a_directory_given_as_the_database_file_is_refused(tmp_path):
@@ -397,7 +408,7 @@ def test_a_malformed_config_file_does_not_stop_the_wizard_starting(
         monkeypatch.delenv(name, raising=False)
     path = tmp_path / "config.yaml"
     path.write_text("auth: [this is not\n  valid: yaml\n", encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(path))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(path))
 
     assert database.source(app_module.settings).configured is False
 
@@ -734,7 +745,7 @@ def test_a_new_config_is_created_from_the_annotated_default(tmp_path, monkeypatc
     anybody reads, and one born without its comments never grows them back.
     """
     target = tmp_path / "config.yaml"
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(target))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(target))
 
     configfile.write_tree({"timezone": "Europe/Dublin"})
 
@@ -746,7 +757,7 @@ def test_a_new_config_is_created_from_the_annotated_default(tmp_path, monkeypatc
 def test_writing_creates_a_missing_directory(tmp_path, monkeypatch):
     """`/config` may not exist at all on a fresh container."""
     target = tmp_path / "sub" / "dir" / "config.yaml"
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(target))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(target))
 
     configfile.write_tree({"timezone": "Europe/Dublin"})
 
@@ -763,7 +774,7 @@ def test_writing_merges_rather_than_replacing_a_block(tmp_path, monkeypatch):
         "  session_ttl_days: 30\n"
         "  cookie_secure: false\n"
     , encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(target))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(target))
 
     configfile.write_tree({"auth": {"trusted_proxies": ["10.0.0.0/8"]}})
 
@@ -776,7 +787,7 @@ def test_writing_merges_rather_than_replacing_a_block(tmp_path, monkeypatch):
 def test_writing_replaces_a_value_that_is_already_there(tmp_path, monkeypatch):
     target = tmp_path / "config.yaml"
     target.write_text("timezone: Australia/Perth\n", encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(target))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(target))
 
     configfile.write_tree({"timezone": "Europe/Dublin"})
 
@@ -788,7 +799,7 @@ def test_a_writable_directory_with_no_file_is_creatable(tmp_path, monkeypatch):
     """`writability()` reports a missing file as unwritable, which is right for
     the admin page and wrong here — on a fresh container it is *supposed* to be
     missing."""
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(tmp_path / "config.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(tmp_path / "config.yaml"))
 
     assert configfile.creatable().writable is True
     assert configfile.writability().writable is False
@@ -800,7 +811,7 @@ def test_a_read_only_directory_is_not_creatable(tmp_path, monkeypatch):
 
     directory = tmp_path / "ro"
     directory.mkdir()
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(directory / "config.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(directory / "config.yaml"))
     original = stat.S_IMODE(os.stat(directory).st_mode)
     os.chmod(directory, 0o500)
     try:
@@ -1158,7 +1169,7 @@ def _to_the_finish(client, *, external_url: str = "") -> None:
 
 
 def test_the_finish_step_shows_the_yaml_before_writing_it(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(tmp_path / "config.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(tmp_path / "config.yaml"))
     _to_the_finish(client)
 
     page = client.get("/setup/finish", headers=HTML)
@@ -1169,7 +1180,7 @@ def test_the_finish_step_shows_the_yaml_before_writing_it(client, tmp_path, monk
 
 def test_finishing_writes_the_config_and_closes_the_wizard(client, tmp_path, monkeypatch):
     target = tmp_path / "config.yaml"
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(target))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(target))
     _to_the_finish(client)
 
     resp = client.post("/setup/finish",
@@ -1186,7 +1197,7 @@ def test_an_abandoned_wizard_leaves_no_config_file(client, tmp_path, monkeypatch
     """What makes starting again safe. A half-written file is worse than none:
     the app boots into it and the wizard never runs."""
     target = tmp_path / "config.yaml"
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(target))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(target))
 
     _to_the_finish(client)          # everything except pressing the last button
 
@@ -1208,7 +1219,7 @@ def test_a_read_only_config_path_still_finishes(client, tmp_path, monkeypatch):
         restarts=False, certain=True, platform="a plain process", detail=""))
     directory = tmp_path / "ro"
     directory.mkdir()
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(directory / "config.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(directory / "config.yaml"))
     _through_the_account(client)
     client.post("/setup/portfolio",
                 data={"_csrf": _token(client, "/setup/portfolio"), "name": "Mine",
@@ -1237,7 +1248,7 @@ def test_the_environment_step_is_skipped_when_the_config_cannot_be_written(
 
     directory = tmp_path / "ro"
     directory.mkdir()
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(directory / "config.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(directory / "config.yaml"))
     _through_the_account(client)
     token = _token(client, "/setup/portfolio")
 
@@ -1266,7 +1277,7 @@ def test_finishing_into_a_restart_draws_the_waiting_page_and_then_stops(
     monkeypatch.setattr(lifecycle, "request_stop", lambda reason: order.append(reason))
     monkeypatch.setattr(lifecycle, "supervision", lambda: lifecycle.Supervision(
         restarts=True, certain=True, platform="Kubernetes", detail="Back in a moment."))
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(tmp_path / "config.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(tmp_path / "config.yaml"))
     _to_the_finish(client, external_url="https://x.example.test")
 
     page = client.post("/setup/finish", data={"_csrf": _token(client, "/setup/finish")},
@@ -1977,7 +1988,7 @@ EVERY_FIELD = {"kind": "sqlite", "name": "Owner", "email": "late@example.test",
 @pytest.mark.parametrize("path", FIRST_STEPS)
 def test_a_finished_install_refuses_the_first_steps_to_anybody(client, session_factory,
                                                                tmp_path, monkeypatch, path):
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(tmp_path / "config.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(tmp_path / "config.yaml"))
     with session_factory() as s:
         s.add(User(email="owner@example.test", name="Owner", password_hash="x"))
         s.commit()
@@ -1998,7 +2009,7 @@ def test_a_finished_install_refuses_the_later_steps_even_signed_in(client, sessi
     wizard is over. Without the gate, finishing again rewrote config.yaml."""
     from test_routes import make_login, session_csrf
 
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(tmp_path / "config.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(tmp_path / "config.yaml"))
     make_login(client, session_factory)
 
     resp = client.post(path, headers=HTML, follow_redirects=False, data={
@@ -2017,7 +2028,7 @@ def test_an_open_wizards_later_steps_need_the_sessions_token(client, tmp_path, m
     install closes the wizard first."""
     import copy
 
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(tmp_path / "config.yaml"))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(tmp_path / "config.yaml"))
     _through_the_account(client, want_2fa=path.startswith("/setup/2fa"))
     before = copy.deepcopy(setupwizard.draft())
 
@@ -2213,9 +2224,9 @@ def test_a_read_only_config_that_already_matches_asks_for_nothing(
     """
     config = tmp_path / "config.yaml"
     config.write_text("timezone: Australia/Melbourne\nprice_feed:\n  enabled: true\n", encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(config))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(config))
     monkeypatch.setattr(configfile, "creatable",
-                        lambda: configfile.Writability(False, "It is read-only."))
+                        lambda: Writability(False, "It is read-only."))
 
     _through_the_account(client)
     client.post("/setup/portfolio", headers=HTML, follow_redirects=False,
@@ -2236,9 +2247,9 @@ def test_a_read_only_config_asks_only_for_what_is_missing(
 ):
     config = tmp_path / "config.yaml"
     config.write_text("timezone: Australia/Melbourne\n", encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(config))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(config))
     monkeypatch.setattr(configfile, "creatable",
-                        lambda: configfile.Writability(False, "It is read-only."))
+                        lambda: Writability(False, "It is read-only."))
 
     _through_the_account(client)
     client.post("/setup/portfolio", headers=HTML, follow_redirects=False,
@@ -2391,7 +2402,7 @@ def test_the_wizard_writes_auth_into_the_shipped_files_commented_block(tmp_path,
     from app.settings import PortfolioSettings
 
     target = tmp_path / "config.yaml"
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(target))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(target))
     for name in [k for k in os.environ if k.startswith("APP_DATABASE__")]:
         monkeypatch.delenv(name, raising=False)
 

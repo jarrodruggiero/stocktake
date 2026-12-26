@@ -93,24 +93,20 @@
           color-mix(in srgb, var(--accent) 20%, transparent) 0%, transparent 68%);
 
   /* chart tokens.
-     **The two modes are ONE palette at two lightnesses.** Light is violet /
-     green / amber (hues 305, 160, 60 in OKLCH) and the dark set below is those
-     exact hues raised to L 0.66 for the dark ground.
+     **The two modes are ONE palette at two lightnesses:** violet, green and
+     amber, at the same three hues in both. An earlier dark set let a search
+     move the hues wherever colour vision separated them best. It passed every
+     check and looked wrong, because it was a different palette from the one
+     the light mode had taught.
 
-     That constraint is the point. An earlier dark set was produced by letting
-     a search move the hues wherever colour-vision separation was best; it
-     landed on magenta / blue / burnt-orange, which passed every check and
-     looked, in a word, wrong — because it was a different
-     palette from the one the light mode had trained him to expect. Separation
-     is a floor, not a design.
-
-     Dark measures 4.96:1 against the panel (floor is 3:1 for a graphical
-     object) and ΔE 14.6 between the closest pair under simulated deuteranopia,
-     protanopia and tritanopia (target 12). Both modes are checked whenever
-     either changes — see the ten-directions pass. */
+     Green and amber are one hue to somebody red-green colour blind, so it is
+     lightness that keeps them apart: amber stands further off the ground than
+     the other two, darker here and lighter in the dark set. A fourth series is
+     the page's own ink (charts.js). tests/test_contrast.py measures every pair,
+     as each kind of colour vision sees it. */
   --viz-1: #8959ba;
   --viz-2: #1a7f37;
-  --viz-3: #aa5f04;
+  --viz-3: #6a3a06;
   --viz-pos: #8959ba;
   --viz-neg: #c62828;
   --viz-grid: #e4e6f0;
@@ -141,7 +137,7 @@
     --accent-grad: linear-gradient(135deg, #8b83f0, #b78af5);
     --on-accent: #0d1018;
     --on-badge: #0d1018;
-    --viz-1: #a37ecd; --viz-2: #2ea043; --viz-3: #c77f3e;
+    --viz-1: #a37ecd; --viz-2: #2ea043; --viz-3: #ffa758;
     --viz-pos: #a37ecd; --viz-neg: #f25050;
     --viz-grid: #242a3c; --viz-axis: #3a4159; --viz-ink: #98a0bb;
   }
@@ -165,9 +161,20 @@ body[data-theme="dark"] {
   --accent-grad: linear-gradient(135deg, #8b83f0, #b78af5);
   --on-accent: #0d1018;
   --on-badge: #0d1018;
-  --viz-1: #a37ecd; --viz-2: #2ea043; --viz-3: #c77f3e;
+  --viz-1: #a37ecd; --viz-2: #2ea043; --viz-3: #ffa758;
   --viz-pos: #a37ecd; --viz-neg: #f25050;
   --viz-grid: #242a3c; --viz-axis: #3a4159; --viz-ink: #98a0bb;
+}
+
+/* What the browser draws itself goes by this: the icon in a date box, the list a
+   select drops down, the scrollbars. Untold, it draws them for a light page, and
+   that icon is black on black. On the root, whose scrollbar the page's is; on
+   screen only, or a printed page's margins are black too. */
+@media screen {
+  :root:has(body[data-theme="dark"]) { color-scheme: dark; }
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root:has(body[data-theme="auto"]) { color-scheme: dark; }
 }
 
 /* Accents, per mode. Each keeps its own hue in the lead and runs to an
@@ -246,14 +253,24 @@ a { color: var(--accent); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: var(--sp-3); margin-top: var(--sp-3); }
 /* Six in one row are too narrow for a six-figure sum at any width, and five and one
-   leaves one alone. A phone has its own rule, two up. */
-@media (min-width: 48.01rem) { .tiles.six { grid-template-columns: repeat(3, 1fr); } }
+   leaves one alone. Five in one row are too narrow until there is room for them. A
+   phone has its own rule, two up. */
+@media (min-width: 48.01rem) {
+  .tiles:has(> :nth-child(6)) { grid-template-columns: repeat(3, 1fr); }
+}
+@media (min-width: 48.01rem) and (max-width: 72rem) {
+  .tiles:has(> :nth-child(5)) { grid-template-columns: repeat(3, 1fr); }
+}
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: 0.15rem;
   box-shadow: var(--shadow-sm); }
 .tile .label { color: var(--muted); font-size: var(--fs-label); text-transform: uppercase; letter-spacing: 0.05em; }
 .tile .big { font-size: var(--fs-hero); font-weight: 660; letter-spacing: -0.02em;
-  line-height: 1.15; font-variant-numeric: tabular-nums; }
+  line-height: 1.15; font-variant-numeric: tabular-nums; container-type: inline-size; }
+/* As big as there is room for: at an eighth of the tile, seven figures and the
+   cents stay inside it. What isn't money goes in a `.fit`, to be one size with
+   what is, in the tile beside it. */
+.tile .big .m, .tile .big .fit { font-size: min(1em, 12.5cqi); }
 /* Direction on a tile was carried by colour alone — the holdings table got its
    arrow and the tiles did not. Same fix, same reason: red and green are
    the same value to ~8% of men and to any printer. */
@@ -273,19 +290,26 @@ a { color: var(--accent); }
   border-radius: var(--radius); box-shadow: var(--shadow-sm); }
 table { border-collapse: collapse; width: 100%; }
 th, td { padding: var(--sp-2) var(--sp-3); text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
-tbody tr:last-child td, tbody tr:last-child th { border-bottom: none; }
+tbody tr:last-child > * { border-bottom: none; }
 thead th { background: var(--sunken); }
 th { color: var(--muted); font-size: var(--fs-label); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
 /* Row hover, scoped to real data tables. Unscoped it also caught the calendar,
    where a "row" is a week — hovering one day lit up all seven. */
 .tablewrap tbody tr { transition: background-color 0.12s ease; }
 .tablewrap tbody tr:hover { background: var(--accent-soft); }
+/* On the middle of its row, like the words beside it. */
+.tablewrap td button, .tablewrap td a.button { margin-top: 0; }
+/* The cell that says what a row is, with the rest of it on a second line. Words
+   wrap, so that the figures and the buttons beside them are on the screen. */
+.words .sub { display: block; }
+.tablewrap .words, .tablewrap .words .sub { white-space: normal; }
+.tablewrap .words { min-width: 7rem; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 td.up { color: var(--up); } td.down { color: var(--down); }
 .notecell { white-space: normal; max-width: 26rem; color: var(--muted); font-size: var(--fs-small); }
 
 .ccy { font-size: 0.7rem; border: 1px solid var(--line); border-radius: 4px; padding: 0 0.25rem; margin-left: 0.3rem; color: var(--muted); }
-.badge { background: var(--accent); color: var(--on-badge); border-radius: 4px; font-size: 0.7rem; padding: 0.05rem 0.35rem; }
+.badge { background: var(--accent); color: var(--on-badge); border-radius: 4px; font-size: 0.7rem; padding: 0.05rem 0.35rem; white-space: nowrap; }
 .event { font-size: 0.75rem; border-radius: 4px; padding: 0.1rem 0.4rem; text-transform: uppercase; letter-spacing: 0.03em; }
 .event-buy { background: rgba(37, 99, 235, 0.12); color: var(--accent); }
 .event-sell { background: rgba(176, 42, 55, 0.12); color: var(--down); }
@@ -301,14 +325,23 @@ td.up { color: var(--up); } td.down { color: var(--down); }
 /* imports pages */
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   padding: var(--sp-4); box-shadow: var(--shadow-sm); }
+/* A card under a heading, or a table and the form that adds to it, which may have a
+   shut dialog between them. */
+h1 + .panel, .tablewrap + .panel, .panel + .tablewrap,
+.tablewrap + dialog + .panel { margin-top: var(--sp-4); }
 .panel.error { border-color: var(--down); }
 .panel label { display: block; margin: var(--sp-2) 0; }
 .panel input, .panel select { display: block; margin-top: var(--sp-1); padding: 0.45rem 0.6rem; width: 100%; max-width: 22rem;
   background: var(--sunken); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-xs); }
+/* A browser draws each kind of box at a height of its own, and in a row the labels
+   over them stood at three. */
+.panel input:where(:not([type="checkbox"], [type="radio"])), .panel select {
+  min-height: 2.2rem; }
+.panel input[type="file"] { padding-block: 0.3rem; }
 .panel fieldset { border: 1px solid var(--line); border-radius: var(--radius-sm); margin-top: var(--sp-3); }
 /* A value the app filled in, under its label where a field would be, and
    lined up with the fields beside it. Not a box: it is not editable. */
-.panel output { display: block; margin-top: var(--sp-1); padding: 0.45rem 0;
+.panel output { display: block; margin-top: var(--sp-1); padding: 0.57rem 0;
   border: 1px solid transparent; font-size: 0.8333rem; line-height: normal; }
 /* The bare element stays the filled, emphatic one: templates rely on a plain
    <button> being the submit that matters ("Save plan", "Save columns"), and
@@ -333,7 +366,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 select:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
-.commitbar { margin: var(--sp-3) 0; display: flex; gap: var(--sp-3); align-items: center; }
+.commitbar { margin: var(--sp-3) 0; display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; }
 .flash { background: rgba(21, 115, 71, 0.12); color: var(--up); border-radius: 8px; padding: 0.6rem 0.9rem; }
 .badge-on { background: var(--up); }
 .badge-off { background: var(--muted); }
@@ -486,6 +519,8 @@ form.inline button { margin-top: 0; }
    three controls on the export form sitting at three different heights. */
 .panel .row { display: flex; gap: var(--sp-3); flex-wrap: wrap; align-items: end; }
 .panel .row label { flex: 1; min-width: 8rem; }
+/* The arrow takes some of it, and cut the end off "Match my device". */
+.panel .row label:has(select) { min-width: 10rem; }
 /* An <input> carries its own intrinsic width (and some here set `size`), which
    the flex item does not constrain — so on a phone the field ran past the panel
    and was CLIPPED rather than scrolled, i.e. unreachable. max-width rather than
@@ -505,7 +540,7 @@ form.inline button { margin-top: 0; }
 label.check { display: flex; align-items: center; gap: 0.4rem; }
 .panel label.check input { display: inline; width: auto; margin: 0; }
 .rowactions form { display: inline-flex; align-items: center; gap: 0.3rem; margin-right: 0.6rem; }
-.rowactions input { padding: 0.2rem 0.4rem; font-size: 0.8rem; background: var(--sunken);
+.rowactions input { min-height: 0; padding: 0.2rem 0.4rem; font-size: 0.8rem; background: var(--sunken);
   color: var(--text); border: 1px solid var(--line); border-radius: 4px; }
 .prefform { display: flex; align-items: center; gap: 0.6rem; }
 .prefform input.notecell { flex: 1; min-width: 8rem; padding: 0.2rem 0.4rem; background: var(--sunken);
@@ -903,7 +938,7 @@ a.backlink.button { margin: 0 0 0.4rem; font-size: 0.8rem; padding: 0.3rem 0.7re
 .feetable th, .feetable td { background: none; border: 0; text-transform: none;
   letter-spacing: normal; font-size: inherit; font-weight: 400; text-align: left;
   padding: 0.2rem 0.5rem 0.2rem 0; color: var(--text); }
-.feetable th[scope="row"] { width: 32%; }
+.feetable th[scope="row"] { width: 32%; white-space: normal; }
 .feetable td input { width: 100%; margin-top: 0; }
 .fillbuttons { display: flex; gap: var(--sp-2); }
 .saleform .panel .row label { flex: 0 1 14rem; }
@@ -955,7 +990,7 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
 .fieldlist .clearfield:hover { border-color: var(--down); }
 .fieldlist .clearfield:focus-visible { outline: 2px solid var(--down); outline-offset: 1px; }
 .fieldlist .labeledit { flex: 1 0 100%; display: block; margin-top: 0.25rem; font-size: 0.75rem; }
-.fieldlist .labelinput { width: 100%; font-size: 0.8rem; padding: 0.2rem 0.35rem; }
+.fieldlist .labelinput { width: 100%; min-height: 0; font-size: 0.8rem; padding: 0.2rem 0.35rem; }
 .fieldlist .fieldnote { flex: 1 0 100%; display: block; font-size: 0.75rem; margin-top: 0.2rem; }
 .fieldlist .fieldnote.warn { color: var(--down); }
 .fieldlist .fieldnote.sub { color: var(--muted); }
@@ -1084,12 +1119,14 @@ form.inline { display: inline; margin: 0; }
    the border eats into the 1.6rem box while a 1.6rem line-height still centres
    over the full height — which put every glyph 1.4px low, measured. Flex also
    holds for the tick and the dash, whose metrics differ from a digit's. */
-.wizrail .wiznum { grid-row: span 2; align-self: center; justify-self: center;
+.wizrail .wiznum { align-self: center; justify-self: center;
   display: flex; align-items: center; justify-content: center;
   width: 1.6rem; height: 1.6rem; border-radius: 50%;
   border: 1px solid var(--line); font-size: 0.8rem; line-height: 1; }
 .wizrail .wizlabel { align-self: center; }
 .wizrail .sub { grid-column: 2; font-size: 0.75rem; }
+/* Only beside a second line: an empty one still counts, and lifts the label off its number. */
+.wizrail li:has(.sub) .wiznum { grid-row: span 2; }
 .wizrail .wiz-active { color: var(--text); font-weight: 600; }
 .wizrail .wiz-active .wiznum { border-color: var(--accent); color: var(--accent); }
 .wizrail .wiz-done .wiznum { background: var(--up); border-color: var(--up); color: var(--on-badge); }
@@ -1116,7 +1153,7 @@ pre.yaml { background: var(--sunken); border: 1px solid var(--line); border-radi
   padding: 0.7rem 0.9rem; overflow-x: auto; font-size: 0.8rem; line-height: 1.45; }
 
 .codes { list-style: none; margin: 0.8rem 0 0; padding: 0;
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.4rem; }
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.4rem; }
 .codes code { background: var(--sunken); border: 1px solid var(--line); border-radius: 4px;
   padding: 0.3rem 0.5rem; display: block; text-align: center; letter-spacing: 0.05em; }
 
@@ -1448,7 +1485,11 @@ dialog h2 { margin-top: 0; }
    saying what is stopping it. */
 .rowactions { display: flex; align-items: center; gap: 0.6rem; white-space: nowrap; }
 .rowactions form { margin: 0; }
-.rowactions button { margin: 0; }
+.rowactions button, .rowactions a.button { margin: 0; }
+/* On a cell it stays a cell: as a flex box it stops filling the row, and the line
+   under it breaks away from the rest. */
+td.rowactions { display: table-cell; }
+td.rowactions > * + * { margin-left: 0.6rem; }
 /* Destroys something: solid red with white text in every theme. Only the label
    was red once, on the purple default, and test users read that as primary. */
 button.danger, a.button.danger { background: var(--danger); color: #ffffff;
@@ -1569,7 +1610,8 @@ table.calendar th { font-size: 0.68rem; padding: 0.3rem 0.2rem;
    a button came out wider than the button in a form beside it. */
 .menuactions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
 .menuactions form { margin: 0; }
-.menuactions button, .menuactions a.button { margin: 0; width: 100%; }
+/* On one line each: a menu is only as wide as it has to be, so it lets words break. */
+.menuactions button, .menuactions a.button { margin: 0; width: 100%; white-space: nowrap; }
 
 /* The account page in two columns on desktop: what the app looks like on the
    left, how you get into it on the right. `.narrow` is a max-width for a
@@ -1845,6 +1887,16 @@ body.rotdragging .rotchip:hover { border-color: var(--line); color: var(--text);
   /* A wide table still scrolls inside its own wrapper — that is correct, and
      the wrapper must not be what pushes the page sideways. */
   .tablewrap { max-width: 100%; }
+  .tablewrap th, .tablewrap .sub { white-space: normal; }
+  /* Between words. A column takes `anywhere` as leave to be a letter wide, unless it
+     has a least width of its own. */
+  .tablewrap, .tablewrap .sub { overflow-wrap: break-word; }
+  .tablewrap .words .sub { overflow-wrap: anywhere; }
+  /* A row's form is as wide as its box, with the button under it. */
+  .tablewrap td.rowactions, .tablewrap td form { white-space: normal; }
+  .tablewrap td form { flex-wrap: wrap; }
+  .tablewrap td button, .tablewrap td a.button { white-space: nowrap; }
+  .tablewrap th, .tablewrap td { padding-left: var(--sp-2); padding-right: var(--sp-2); }
 }
 
 /* --- the theme designer -------------------------------------------------- */

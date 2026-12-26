@@ -542,7 +542,7 @@ def test_the_fy_pages_and_the_api_show_a_loss_carried_forward(client, session_fa
                      r'.*?</div>', loss_year, re.S).group(0)
     assert 'class="tile down"' in tile and "300.00" in tile
     assert "carried forward: 300.00" in tile
-    assert re.search(r"<td>Losses from earlier years</td><td class=\"num\">−"
+    assert re.search(r'<td class="words">Losses from earlier years</td><td class="num">−'
                      r"<span class=\"m\">300\.00</span>", gain_year)
     assert (api["losses_carried_in"], api["losses_carried_applied"],
             api["losses_carried_forward"], api["net_capital_gain"]) == (300, 300, 0, 0)

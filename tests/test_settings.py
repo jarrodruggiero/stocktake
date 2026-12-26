@@ -21,6 +21,7 @@ observable.
 from __future__ import annotations
 
 import os
+import re
 
 import pytest
 from pydantic import ValidationError
@@ -351,6 +352,25 @@ def test_a_section_left_empty_means_its_defaults(path, tmp_path, monkeypatch):
     for key in path:
         loaded, expected = getattr(loaded, key), getattr(expected, key)
     assert loaded == expected
+
+
+# What is under `brokers` is a name somebody chose.
+@pytest.mark.parametrize("path", [p for p in _sections(PortfolioSettings)
+                                  if p != ("imports", "brokers")], ids=".".join)
+def test_a_misspelt_key_in_a_section_stops_the_start_and_is_named(path, tmp_path, monkeypatch):
+    """As one at the top level always did. Inside a section it was dropped without a
+    word, and whoever wrote it believed it was on."""
+    _isolate_database_env(monkeypatch)
+    lines = ["  " * depth + key + ":" for depth, key in enumerate(path)]
+    lines.append("  " * len(path) + "enbaled: true")
+    config = tmp_path / "config.yaml"
+    config.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    class Misspelt(PortfolioSettings):
+        model_config = SettingsConfigDict(yaml_file=str(config))
+
+    with pytest.raises(ValidationError, match=re.escape(".".join((*path, "enbaled")))):
+        Misspelt()
 
 
 def test_the_sections_walked_are_the_ones_there_are():

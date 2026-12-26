@@ -7,9 +7,10 @@ queries, eager loads and lazy loads alike.
 It fails closed: a select touching a scoped model with no portfolio id on the
 session raises. `unscoped_session()` is the only opt-out, and is greppable.
 
-Writes are not covered — SQLAlchemy applies loader criteria to selects only —
-so inserts set `portfolio_id` via `owned()`, with a before_flush net in
-`install()`.
+An UPDATE and a DELETE are filtered too, and a bulk INSERT into one of these
+tables is refused, because nothing can filter one. New rows get their
+`portfolio_id` from `owned()`, with a before_flush net in `install()`. A write
+meant for every portfolio says so, with `EVERY_PORTFOLIO`.
 
 This separates users *within the application*, not from anyone holding the
 database: see decisions.md #63 (Trust boundary).
@@ -60,11 +61,21 @@ USER_SCOPED_MODELS = (SavedChart,)
 _PORTFOLIO_KEY = "portfolio_id"
 _USER_KEY = "portfolio_user_id"
 _BYPASS_KEY = "portfolio_unscoped"
+_EVERY_KEY = "every_portfolio"
+
+# For one UPDATE or DELETE that is meant to reach every portfolio's rows, given as its
+# `execution_options`. `unscoped_session` for a single write, and as greppable.
+EVERY_PORTFOLIO = {_EVERY_KEY: True}
 
 
 class TenancyError(RuntimeError):
     """Raised when personal data is queried with no portfolio context."""
 
+
+_INSERT_MESSAGE = (
+    "a bulk insert into portfolio data cannot be confined to a portfolio — use "
+    "session.add(), which gives the row the session's"
+)
 
 _UNBOUND_MESSAGE = (
     "query touches portfolio data with no portfolio on the session — use "
@@ -99,10 +110,23 @@ def install(session_factory) -> None:
 
     @event.listens_for(session_factory, "do_orm_execute")
     def _apply_portfolio_filter(state) -> None:
-        if not state.is_select or state.is_column_load:
+        if state.is_column_load:
             return
         session = state.session
         if session.info.get(_BYPASS_KEY):
+            return
+        if state.is_insert:
+            # `_stamp_owner` sees only `session.new`, so a bulk insert would write to
+            # whichever portfolio it names, from a session bound to another.
+            if _touches_scoped(state):
+                raise TenancyError(_INSERT_MESSAGE)
+            return
+        # An UPDATE and a DELETE as well as a SELECT, which "loader criteria" doesn't
+        # say: unfiltered, one rewrites every portfolio's matching rows.
+        writes = state.is_update or state.is_delete
+        if not (state.is_select or writes):
+            return
+        if writes and state.execution_options.get(_EVERY_KEY):
             return
         portfolio_id = session.info.get(_PORTFOLIO_KEY)
         # A relationship load inherits the criteria from the query that loaded
@@ -147,16 +171,20 @@ def install(session_factory) -> None:
 
 
 def _touches_scoped(state) -> bool:
-    """True when the statement selects, or eager-loads, a scoped model.
+    """True when the statement selects, writes or eager-loads a scoped model.
 
     Cheap over-approximation: match on the mapper of every entity in the
     statement. Instrument-only queries (price feed, catalogue) skip the check so
     they keep working outside a request.
     """
     scoped = set(SCOPED_MODELS) | set(USER_SCOPED_MODELS)
-    for desc in state.statement.column_descriptions:
+    for desc in getattr(state.statement, "column_descriptions", ()):
         if desc.get("entity") in scoped:
             return True
+    # What an INSERT, an UPDATE or a DELETE is of.
+    target = getattr(state.statement, "entity_description", None) or {}
+    if target.get("entity") in scoped:
+        return True
     # A scoped table reached through FROM or JOIN rather than named as the
     # selected entity: `select(func.count()).select_from(Trade)` selects a
     # number, not a Trade, and `select(Instrument).join(Trade)` selects an

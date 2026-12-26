@@ -20,6 +20,7 @@ pins that.
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 
 import pytest
@@ -526,6 +527,84 @@ def test_showing_them_issues_a_fresh_set(client, session_factory):
     assert after.isdisjoint(before)
     assert len(after) == twofactor.RECOVERY_CODE_COUNT
     assert "no longer work" in page.text.lower() or "invalidat" in page.text.lower()
+
+
+def _seen(session_factory, email, *, password_hash="unset"):
+    """An account that saved its codes some time ago."""
+    with session_factory() as s:
+        user = s.scalars(select(User).where(User.email == email)).one()
+        user.recovery_codes_seen_at = dt.datetime.now(dt.timezone.utc)
+        if password_hash != "unset":
+            user.password_hash = password_hash
+        s.commit()
+
+
+def _form_for_new_codes(client) -> str:
+    page = client.get("/profile", headers=HTML).text
+    return page.split('id="codesdialog"')[1].split("</dialog>")[0]
+
+
+def test_the_profile_page_says_how_many_are_left_and_offers_new_ones(client, session_factory):
+    """The banner goes once a list is saved, and after it there was no way to a
+    new one, though the guide said there was."""
+    email = make_login(client, session_factory)
+    raw = _issue(session_factory, email)
+    _seen(session_factory, email)
+    with session_factory() as s:
+        user = s.scalars(select(User).where(User.email == email)).one()
+        twofactor.consume_recovery_code(s, user, raw[0])
+        s.commit()
+
+    page = client.get("/profile", headers=HTML).text
+
+    assert f"{twofactor.RECOVERY_CODE_COUNT - 1} left" in page
+    assert 'data-dialog="codesdialog"' in page and 'action="/profile/recovery"' in page
+
+
+@pytest.mark.parametrize("typed", ["", "not-the-password"])
+def test_a_second_list_needs_the_password(typed, client, session_factory):
+    """A code stands in for the password, so making new ones from a browser
+    somebody left open would hand over the account for good."""
+    email = make_login(client, session_factory)
+    _issue(session_factory, email)
+    _seen(session_factory, email)
+    before = {row.code_hash for row in _codes_for(session_factory, email)}
+
+    resp = client.post("/profile/recovery", follow_redirects=False, headers=HTML,
+                       data={"_csrf": session_csrf(session_factory), "password": typed})
+
+    assert resp.headers["location"] == "/profile?error=password"
+    assert "That password isn't right." in client.get(resp.headers["location"], headers=HTML).text
+    assert {row.code_hash for row in _codes_for(session_factory, email)} == before
+
+
+def test_a_second_list_is_made_with_the_password(client, session_factory):
+    email = make_login(client, session_factory)
+    _issue(session_factory, email)
+    first = _form_for_new_codes(client)
+    _seen(session_factory, email)
+    second = _form_for_new_codes(client)
+    before = {row.code_hash for row in _codes_for(session_factory, email)}
+
+    page = client.post("/profile/recovery", headers=HTML,
+                       data={"_csrf": session_csrf(session_factory), "password": PASSWORD})
+
+    assert 'name="password"' not in first and 'name="password" required' in second
+    assert "no longer work" in page.text
+    assert {row.code_hash for row in _codes_for(session_factory, email)}.isdisjoint(before)
+
+
+def test_an_account_with_no_password_is_not_asked_for_one(client, session_factory):
+    """Made by an identity provider: the codes are how it gets a password."""
+    email = make_login(client, session_factory)
+    _seen(session_factory, email, password_hash=None)
+
+    asked = _form_for_new_codes(client)
+    made = client.post("/profile/recovery", headers=HTML,
+                       data={"_csrf": session_csrf(session_factory)})
+
+    assert 'type="password"' not in asked
+    assert "Your recovery codes" in made.text
 
 
 def test_the_codes_page_is_honest_about_what_they_are(client, session_factory):

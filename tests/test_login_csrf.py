@@ -24,6 +24,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 
+import pytest
 from sqlalchemy import select
 
 from app.models import UserSession
@@ -140,3 +141,21 @@ def test_a_genuinely_wrong_password_still_says_so(client, session_factory):
                        headers=HTML)
 
     assert "Invalid email or password." in resp.text
+
+
+@pytest.mark.parametrize("path, answer", [("/login", 200), ("/profile/recovery/later", 403),
+                                          ("/setup/database", 403)])
+def test_a_token_with_an_accent_in_it_is_refused_like_any_other(client, session_factory, path,
+                                                                answer):
+    """Before there is a session, with one, and before there is an account. The
+    login form comes back as it does for any stale token."""
+    if path == "/profile/recovery/later":
+        make_login(client, session_factory)
+    else:
+        client.get("/login" if path == "/login" else "/setup", headers=HTML)
+
+    resp = client.post(path, data={"email": "user@example.test", "password": PASSWORD,
+                                   "_csrf": "\u00e9" * 43},
+                       headers=HTML, follow_redirects=False)
+
+    assert resp.status_code == answer

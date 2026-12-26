@@ -32,7 +32,7 @@
   <div class="tile"><span class="label">Dividend income</span><span class="big">{{ r.income_cash | cash }}</span></div>
   {# Direction as a glyph as well as a colour — see the dashboard tiles. #}
   {% if r.cgt.oversold %}
-  <div class="tile"><span class="label">Net capital gain</span><span class="big">–</span></div>
+  <div class="tile"><span class="label">Net capital gain</span><span class="big"><span class="fit">–</span></span></div>
   {% elif r.cgt.net_capital_loss %}
   {% set loss = -r.cgt.net_capital_loss %}
   <div class="tile {{ loss | trend }}">
@@ -223,18 +223,18 @@ units than were held. Correct it or record the missing buy.</p>
   <table>
     <tbody>
       {% if r.new_rules %}
-      <tr><td>Gains to 30 June 2027 on parcels held &gt; 12 months</td><td class="num">{{ r.cgt.gains_discountable | money }}</td></tr>
-      <tr><td>Other gains to 30 June 2027</td><td class="num">{{ r.cgt.gains_other | money }}</td></tr>
-      <tr><td>Gains from 1 July 2027</td><td class="num">{{ r.cgt.gains_from_july_2027 | money }}</td></tr>
+      <tr><td class="words">Gains to 30 June 2027 on parcels held &gt; 12 months</td><td class="num">{{ r.cgt.gains_discountable | money }}</td></tr>
+      <tr><td class="words">Other gains to 30 June 2027</td><td class="num">{{ r.cgt.gains_other | money }}</td></tr>
+      <tr><td class="words">Gains from 1 July 2027</td><td class="num">{{ r.cgt.gains_from_july_2027 | money }}</td></tr>
       {% else %}
-      <tr><td>Gains on parcels held &gt; 12 months</td><td class="num">{{ r.cgt.gains_discountable | money }}</td></tr>
-      <tr><td>Other gains</td><td class="num">{{ r.cgt.gains_other | money }}</td></tr>
+      <tr><td class="words">Gains on parcels held &gt; 12 months</td><td class="num">{{ r.cgt.gains_discountable | money }}</td></tr>
+      <tr><td class="words">Other gains</td><td class="num">{{ r.cgt.gains_other | money }}</td></tr>
       {% endif %}
-      <tr><td>Capital losses</td><td class="num">−{{ r.cgt.losses | money }}</td></tr>
+      <tr><td class="words">Capital losses</td><td class="num">−{{ r.cgt.losses | money }}</td></tr>
       {% if r.cgt.losses_carried_in %}
-      <tr><td>Losses from earlier years</td><td class="num">−{{ r.cgt.losses_carried_applied | money }}</td></tr>
+      <tr><td class="words">Losses from earlier years</td><td class="num">−{{ r.cgt.losses_carried_applied | money }}</td></tr>
       {% endif %}
-      <tr><td>50% discount</td><td class="num">−{{ r.cgt.discount | money }}</td></tr>
+      <tr><td class="words">50% discount</td><td class="num">−{{ r.cgt.discount | money }}</td></tr>
       {% if r.cgt.net_capital_loss %}
       <tr><th>Net capital loss</th><th class="num">{{ r.cgt.net_capital_loss | money }}</th></tr>
       {% else %}
@@ -246,7 +246,7 @@ units than were held. Correct it or record the missing buy.</p>
       tax is worked on. <a href="{{ docs_url }}/guides/#capital-gains-from-1-july-2027">More
       information</a></p>
       {% endset %}
-      <tr><td>Minimum tax capital gain
+      <tr><td class="words">Minimum tax capital gain
             {% with body = minimum_tip, label = "About the minimum tax capital gain" %}{% include "_tip.html" %}{% endwith %}</td><td class="num">{{ r.cgt.minimum_tax_gain | money }}</td></tr>
       {% endif %}
     </tbody>

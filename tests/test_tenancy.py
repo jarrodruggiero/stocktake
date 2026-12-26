@@ -18,7 +18,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import selectinload
 
 import factories as fac
@@ -513,6 +513,49 @@ def test_an_aliased_entity_is_filtered_too(two_portfolios):
     other = aliased(Trade)
     rows = session.scalars(select(other)).all()
     assert [t.quantity for t in rows] == [Decimal("10")]
+
+
+def _quantities(session_factory) -> list[Decimal]:
+    with tenancy.unscoped_session(session_factory) as every:
+        return sorted(every.scalars(select(Trade.quantity)))
+
+
+def test_an_update_and_a_delete_reach_only_the_bound_portfolios_rows(
+        two_portfolios, session_factory):
+    session = two_portfolios.session
+    session.execute(update(Trade).values(quantity=11))
+    session.commit()
+    assert _quantities(session_factory) == [11, 999]
+
+    session.execute(delete(Trade))
+    session.commit()
+    assert _quantities(session_factory) == [999]
+
+
+def test_a_write_meant_for_every_portfolio_says_so(two_portfolios, session_factory):
+    session = two_portfolios.session
+    session.execute(update(Trade).values(quantity=11),
+                    execution_options=tenancy.EVERY_PORTFOLIO)
+    session.commit()
+    assert _quantities(session_factory) == [11, 11]
+
+    # A write says so; nothing that reads can.
+    assert len(session.scalars(select(Trade), execution_options=tenancy.EVERY_PORTFOLIO)
+               .all()) == 1
+
+
+def test_a_bulk_insert_of_personal_data_is_refused(two_portfolios):
+    row = {"quantity": 1, "price": 1, "portfolio_id": two_portfolios.other_portfolio.id,
+           "instrument_id": two_portfolios.instrument.id}
+    with pytest.raises(tenancy.TenancyError, match="bulk insert"):
+        two_portfolios.session.execute(insert(Trade).values(**row))
+
+
+@pytest.mark.parametrize("write", [update(Trade).values(quantity=1), delete(Trade)],
+                         ids=["update", "delete"])
+def test_writing_personal_data_with_no_portfolio_is_refused(db, owner, write):
+    with pytest.raises(tenancy.TenancyError, match="no portfolio on the session"):
+        db.execute(write)
 
 
 @pytest.mark.parametrize("shape", ["joined-eager-load", "nested-eager-load", "scoped-on-the-left",

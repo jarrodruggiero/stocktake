@@ -63,7 +63,7 @@ def test_a_split_recorded_doubles_the_holding_on_its_page(client, session_factor
     assert (resp.status_code, resp.headers["location"]) == (303, "/holding/ACME")
     assert _stored(session_factory) == [("split", dt.date(2025, 3, 3), 2, 1, None)]
     page = client.get("/holding/ACME", headers=HTML).text
-    assert re.search(r"Units held</span><span class=\"big\">200<", page)
+    assert re.search(r"Units held</span><span class=\"big\"><span class=\"fit\">200<", page)
     assert ">split 2 for 1<" in page
 
 

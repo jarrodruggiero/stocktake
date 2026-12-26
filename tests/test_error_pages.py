@@ -86,3 +86,6 @@ def test_a_fault_is_a_page_that_tells_nothing_of_the_code(client, monkeypatch, a
     assert "<h1>Something went wrong</h1>" in page.text
     assert "inner workings" not in page.text
     assert (plain.status_code, plain.text) == (500, "Internal Server Error")
+    # It answers from outside the middleware that gives everything else its headers.
+    for name, value in app_module.SECURITY_HEADERS.items():
+        assert page.headers[name] == plain.headers[name] == value

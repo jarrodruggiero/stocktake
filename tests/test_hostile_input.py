@@ -487,6 +487,8 @@ def _typed(world: World, route: APIRoute, n: int, made: dict) -> dict:
     path = route.path
     if path == "/login":
         values.update(email="user@example.test", password=PASSWORD)
+    elif path == "/profile/recovery":
+        values["password"] = PASSWORD               # asked for from the second list on
     elif path == "/members/add":
         with world.session_factory() as s:
             values["user_id"] = str(fac.make_user(s, f"outsider{n}@example.test").id)
@@ -759,7 +761,7 @@ def sandbox(monkeypatch, tmp_path, sundries):
     original = real.read_text(encoding="utf-8")
     config = tmp_path / "config.yaml"
     config.write_text(original, encoding="utf-8")
-    monkeypatch.setattr(configfile, "CONFIG_FILE", str(config))
+    monkeypatch.setattr("appcore.shell.configfile.CONFIG_FILE", str(config))
     monkeypatch.setattr(main_mod.settings.imports, "templates_dir", str(tmp_path / "formats"))
     monkeypatch.setattr(main_mod.settings.imports, "staging_dir", str(tmp_path / "staged"))
     yield

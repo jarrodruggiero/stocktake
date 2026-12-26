@@ -22,6 +22,8 @@ import re
 import pytest
 
 from app import metrics
+from appcore.config import DatabaseSettings
+from appcore.db import make_session_factory
 from factories import add_fx, add_price, add_trade, make_instrument
 
 
@@ -129,6 +131,22 @@ def test_last_fx_date_is_the_newest_rate_held(client, on, db):
 
 def test_database_ready_is_one_when_the_database_answers(client, on):
     assert series(body(client))["stocktake_database_ready"] == 1
+
+
+def test_database_ready_is_zero_when_the_database_has_gone_away(
+        client, on, app_module, monkeypatch, tmp_path):
+    """The state StocktakeDatabaseUnreachable is waiting for. An error here is a
+    scrape that failed, which says nothing about why."""
+    metrics.record_feed_run(ok=True)
+    gone = make_session_factory(DatabaseSettings(path=str(tmp_path / "volume/x.db")))
+    (tmp_path / "volume").rmdir()
+    monkeypatch.setattr(app_module, "SessionLocal", gone)
+
+    values = series(body(client))
+    assert values["stocktake_database_ready"] == 0
+    assert values["stocktake_feed_runs_total"] == 1    # what needs no database is still said
+    # And nobody is sent here meanwhile.
+    assert client.get("/readyz").status_code == 503
 
 
 # --------------------------------------------------------------------------- #

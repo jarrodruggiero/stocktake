@@ -10,13 +10,15 @@ which answers in the configured zone. The zone is process-wide rather than an
 argument: decisions.md #82.
 
 Timestamps stay in UTC — `created_at`, session expiry and audit fields are
-instants, not dates. Only calendar decisions belong here.
+instants, not dates — until a page shows one, which is what `local()` is for.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 from zoneinfo import ZoneInfo
+
+from appcore import ensure_utc
 
 from .settings import DEFAULT_TIMEZONE
 
@@ -45,3 +47,10 @@ def today() -> dt.date:
 def now() -> dt.datetime:
     """The current instant, as an aware datetime in the configured zone."""
     return dt.datetime.now(_zone)
+
+
+def local(instant: dt.datetime) -> dt.datetime:
+    """A stored instant as a page shows it, on the clock where the portfolio lives.
+    A template can't do it: SQLite hands one back with no zone, and there is no
+    telling by then that it is UTC."""
+    return ensure_utc(instant).astimezone(_zone)

@@ -58,9 +58,9 @@ BY_TOKEN = {s.token: s for s in SWATCHES}
 # A test keeps them in step with style.css.
 DEFAULTS = {
     "light": {"accent": "#4338ca", "up": "#1a7f37", "down": "#c62828",
-              "viz-1": "#8959ba", "viz-2": "#1a7f37", "viz-3": "#aa5f04"},
+              "viz-1": "#8959ba", "viz-2": "#1a7f37", "viz-3": "#6a3a06"},
     "dark": {"accent": "#8b83f0", "up": "#2ea043", "down": "#f25050",
-             "viz-1": "#a37ecd", "viz-2": "#2ea043", "viz-3": "#c77f3e"},
+             "viz-1": "#a37ecd", "viz-2": "#2ea043", "viz-3": "#ffa758"},
 }
 
 

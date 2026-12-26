@@ -17,7 +17,10 @@ derivable; if it is slow, use the fingerprinted cache in `queries.py`.
 **2. Tenancy fails closed.** Scoped queries are filtered by an event hook in
 `tenancy.py`, and a scoped query with no portfolio bound **raises**. A new table
 holding personal data goes in `SCOPED_MODELS`; that is the whole registration.
-A filter each query must remember is one that will eventually be forgotten.
+A filter each query must remember is one that will eventually be forgotten. An
+`UPDATE` or `DELETE` is filtered the same way, and one meant for every portfolio
+says so (`EVERY_PORTFOLIO`, #143). A bulk `INSERT` is refused, because nothing can
+filter one.
 
 **3. Auth refusals live in `auth.load_session`.** Expiry, the idle window, the
 absolute cap, the half-authenticated 2FA state — one choke point, not per route,

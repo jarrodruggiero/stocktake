@@ -157,10 +157,12 @@ def sqlite_path_problem(path: str | None) -> str | None:
     if not path:
         return "No database file path was given."
     target = Path(path)
-    if target.is_dir():
+    # `os.path`, which answers False about a name longer than a disk allows, where
+    # `Path.exists` raises.
+    if os.path.isdir(target):
         return f"{path} is a directory, not a database file."
     parent = target.parent
-    if not parent.exists():
+    if not os.path.exists(parent):
         return (f"The directory {parent} does not exist. In a container this "
                 f"usually means no volume is mounted there — check the volume "
                 f"mapping before continuing, or the database will not survive "
@@ -169,7 +171,7 @@ def sqlite_path_problem(path: str | None) -> str | None:
         return (f"The directory {parent} is not writable by this process "
                 f"(running as uid {os.getuid()}). Fix the ownership of the "
                 f"mounted volume, or choose a path the app can write.")
-    if target.exists() and not os.access(target, os.W_OK):
+    if os.path.exists(target) and not os.access(target, os.W_OK):
         return f"{path} exists but is not writable by this process."
     return None
 

@@ -16,7 +16,7 @@ broker confirmation{% if price %} (latest close for reference: {{ price | cash }
   <label>Brokerage ($) <input name="brokerage" value="{{ brokerage }}"></label>
   <div class="commitbar">
     <button type="submit">Save trade</button>
-    <a href="/schedule">Cancel</a>
+    <a class="button secondary" href="/schedule">Cancel</a>
   </div>
 </form>
 
