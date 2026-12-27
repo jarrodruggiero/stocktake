@@ -21,7 +21,7 @@ from app import queries, tenancy
 from app.models import ApiKey, Dividend, Instrument, Price, Trade
 
 READ_ENDPOINTS = ["/api/v1/portfolio", "/api/v1/holdings", "/api/v1/trades",
-                  "/api/v1/dividends", "/api/v1/schedule"]
+                  "/api/v1/dividends", "/api/v1/schedule", "/api/v1/values"]
 
 
 # --------------------------------------------------------------------------- #
@@ -1032,3 +1032,67 @@ def test_the_fy_endpoints_grossed_up_income_is_cash_plus_franking(client, sessio
 
     assert income["franking_credits"] > 0, "the premise: there is franking to add"
     assert income["grossed_up"] == pytest.approx(income["cash"] + income["franking_credits"])
+
+
+# --------------------------------------------------------------------------- #
+# What it was worth each month
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture
+def by_month(client, session_factory):
+    """`by_month(**query)`, and a session to add holdings with."""
+    with session_factory() as s:
+        user = fac.make_user(s, "months@example.test")
+        portfolio = fac.make_portfolio(s, "Months", owner=user)
+        s.commit()
+        ids = (portfolio.id, user.id)
+    raw = issue_key(session_factory, ids[0], created_by=ids[1])
+
+    def ask(**query):
+        return client.get("/api/v1/values", params=query, headers=bearer(raw))
+    ask.bound = lambda: bound(session_factory, *ids)
+    return ask
+
+
+def test_each_month_ends_on_its_last_day_with_a_price(by_month):
+    """And the last of them is this month's so far. Nothing was held in January."""
+    with by_month.bound() as s:
+        alpha = fac.make_instrument(s, "ALPHA")
+        fac.add_prices(s, alpha, [("2026-01-30", "9.00"), ("2026-02-10", "10.00"),
+                                  ("2026-02-27", "11.00"), ("2026-03-31", "12.00"),
+                                  ("2026-05-04", "13.00"), ("2026-05-05", "14.00")])
+        fac.add_trade(s, alpha, "2026-02-10", "buy", 100, "10.00")
+        fac.add_trade(s, alpha, "2026-03-15", "buy", 50, "11.50")
+        s.commit()
+
+    assert by_month().json() == {"currency": "AUD", "values": [
+        {"date": "2026-02-27", "value": 1100.0, "leaves_out": []},
+        {"date": "2026-03-31", "value": 1800.0, "leaves_out": []},
+        {"date": "2026-05-05", "value": 2100.0, "leaves_out": []}]}
+    # From a day, that day included.
+    assert [one["date"] for one in by_month(since="2026-03-31").json()["values"]] == [
+        "2026-03-31", "2026-05-05"]
+    assert [one["date"] for one in by_month(since="20260401").json()["values"]] == ["2026-05-05"]
+    assert by_month(since="last week").status_code == 400
+
+
+def test_a_month_names_what_it_could_not_value(by_month):
+    """Held and not priced yet, and in a currency there is no rate for: neither is worth
+    nothing. Before it was bought, a holding is missing from nothing."""
+    with by_month.bound() as s:
+        alpha, beta = fac.make_instrument(s, "ALPHA"), fac.make_instrument(s, "BETA")
+        nova = fac.make_instrument(s, "NOVA", exchange="LSE", currency="GBP")
+        fac.add_prices(s, alpha, [("2026-02-27", "10.00"), ("2026-03-31", "10.00"),
+                                  ("2026-04-30", "10.00")])
+        fac.add_price(s, beta, "2026-04-30", "2.00")
+        fac.add_trade(s, alpha, "2026-02-27", "buy", 100, "10.00")
+        fac.add_trade(s, beta, "2026-03-10", "buy", 100, "2.00")
+        fac.add_trade(s, nova, "2026-04-30", "buy", 100, "5.00")
+        s.commit()
+
+    assert [(one["value"], one["leaves_out"]) for one in by_month().json()["values"]] == [
+        (1000.0, []), (1000.0, ["BETA"]), (1200.0, ["NOVA"])]
+
+
+def test_a_portfolio_with_nothing_in_it_has_no_months(by_month):
+    assert by_month().json() == {"currency": "AUD", "values": []}
