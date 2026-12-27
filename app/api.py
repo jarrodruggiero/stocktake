@@ -103,6 +103,33 @@ def get_portfolio(request: Request) -> dict:
         }
 
 
+@router.get("/values")
+def get_values(request: Request, since: str | None = None) -> dict:
+    """What it was worth at the end of each month, on the last day with a price. This
+    month's is its latest so far.
+
+    `leaves_out` names what was held then and could not be valued, so its worth is
+    missing from that month and not nothing (decisions.md #5)."""
+    if since:
+        try:
+            since = dt.date.fromisoformat(since).isoformat()
+        except ValueError:
+            raise HTTPException(400, "since must be YYYY-MM-DD")
+    with auth.api_session(request) as (access, db):
+        series = queries.cached_portfolio_series(db)
+        ends = {day[:7]: at for at, day in enumerate(series["dates"])}      # the last wins
+        return {
+            "currency": "AUD",
+            "values": [
+                {"date": day, "value": series["value"][at],
+                 "leaves_out": sorted({*series["unpriced"][at], *(
+                     ticker for ticker, first in series["excluded_since"].items()
+                     if first <= day)})}
+                for at in ends.values() if (day := series["dates"][at]) >= (since or "")
+            ],
+        }
+
+
 @router.get("/holdings")
 def get_holdings(request: Request) -> dict:
     """Open positions. `cost_aud` is what the units held cost, the oldest sold

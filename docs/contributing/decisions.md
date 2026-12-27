@@ -1593,3 +1593,9 @@ shows the date of the oldest balance in it, so a page never waits on Sundries,
 never goes blank because it is down, and never says a figure is newer than it
 is. Disconnecting removes the accounts with the key, because nothing would be
 keeping them up to date.
+
+**153. What it was worth is sent by the month.** Innings draws a line from it, and one
+point a year was a line of leaps. A day each would be thousands of rows for a line
+nobody reads that closely. A month is its last day with a price, dated, rather than
+its last day. What could not be valued is named on the month, because an earlier
+month can be short of a holding that today's value has.
