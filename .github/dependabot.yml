@@ -21,6 +21,9 @@ updates:
       # has been put right.
       - dependency-name: sqlalchemy
         versions: [">=2.1,<=2.1.10"]
+      # Only the passkey tests use it. Every later one needs an older cryptography
+      # than the app has, so trying one ends each run in an error.
+      - dependency-name: soft-webauthn
     groups:
       # One PR for the routine minor/patch drift; anything major arrives on its
       # own, because that is the one worth reading properly.
