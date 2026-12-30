@@ -38,7 +38,7 @@ FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa
 # configured to prefer, so Docker Hub's rate limit on shared CI addresses
 # doesn't apply; only if the mirror fails does BuildKit fall back to Docker Hub.
 # The digest is the same either way.
-FROM docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
+FROM docker.io/library/python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS build
 
 # git, because appcore is a pinned git dependency and uv clones it. The full
 # image had git, which is how a "slim" pin that kept turning full went
@@ -72,7 +72,7 @@ RUN uv sync --frozen --no-install-project --no-cache
 # --------------------------------------------------------------------------- #
 # base — what ships: the interpreter, OCR, the virtualenv and the source.
 # --------------------------------------------------------------------------- #
-FROM docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS base
+FROM docker.io/library/python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS base
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 
 # The unprivileged user the app runs as, which owns only what the app writes:
