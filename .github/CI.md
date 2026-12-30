@@ -13,7 +13,7 @@ covers the image push to ghcr.io.
 | `workflows/ci.yml` | ruff, then pytest on SQLite **and** Postgres, then build the image and run the suite inside it — and on a push to main, publish `dev` |
 | `workflows/release.yml` | on a `v*` tag: re-verify, then push a multi-arch (amd64 + arm64) image and the Helm chart to ghcr.io and open a Release |
 | `workflows/docs.yml` | publish `docs/` to GitHub Pages |
-| `dependabot.yml` | weekly pip updates (grouped), monthly actions and Docker |
+| `dependabot.yml` | weekly Python updates (grouped), moving `uv.lock`, monthly actions and Docker |
 
 ## Python versions — tested, not assumed
 
